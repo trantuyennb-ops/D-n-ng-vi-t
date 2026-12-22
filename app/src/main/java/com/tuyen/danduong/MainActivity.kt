@@ -93,7 +93,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
     private val ownTlsHosts = setOf(
         "nominatim.openstreetmap.org", "routing.openstreetmap.de", "router.project-osrm.org",
-        "overpass-api.de", "overpass.kumi.systems", "overpass.private.coffee", "photon.komoot.io")
+        "overpass-api.de", "overpass.kumi.systems", "overpass.private.coffee", "photon.komoot.io",
+        "valhalla1.openstreetmap.de", "geocode.arcgis.com")
     private val skipHeaders = setOf("accept-encoding", "if-none-match", "if-modified-since", "range", "origin")
 
     // Android cũ gọi shouldInterceptRequest lần lượt trên MỘT luồng: nếu chờ mạng ở đó thì mọi ảnh bản đồ phải đứng chờ theo.
@@ -391,7 +392,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .filter { lm.allProviders.contains(it) }
             .mapNotNull { lm.getLastKnownLocation(it) }
             .maxByOrNull { it.time }
-        if (last != null) listener.onLocationChanged(last)
+        if (last != null && lastGpsTime == 0L) listener.onLocationChanged(last) // chỉ lúc mới mở app; quay lại app thì chờ GPS mới, tránh nhảy về chỗ cũ
         if (!any) toast("Máy không có GPS")
     }
 

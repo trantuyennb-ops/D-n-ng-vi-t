@@ -60,11 +60,14 @@ async def main():
         check("Lái tự do: KHÔNG báo camera chụp chiều ngược", not any("camera" in t for t in said), said)
 
         # --- 4. Ước tính tốc độ an toàn ---
-        r = await pg.evaluate("(() => { S.profile='car'; S.area='urban'; const a=estLimitFor(null); S.area='rural'; const b=estLimitFor(null); S.profile='moto'; const c=estLimitFor(null); const d=estLimitFor({name:'Đường cao tốc Pháp Vân - Cầu Giẽ'}); S.profile='car'; S.area='urban'; return [a,b,c,d]; })()")
-        check("Ước tính: khu dân cư 50, ngoài KDC ô tô 80, xe máy 60, cao tốc theo biển", r == [50, 80, 60, None], r)
+        r = await pg.evaluate("""(() => { const e = o => Object.assign({way: 9, lim: 0, cls: 'primary', use: 'road', bridge: false, den: 5, dual: false}, o), L = o => limitOf(e(o)).lim, out = [];
+          S.profile = 'car'; S.area = null; out.push(L({}), L({den: 12}), L({den: 12, dual: true}), L({lim: 80}), L({cls: 'motorway'}), L({cls: 'motorway', lim: 120}), L({cls: 'residential'}));
+          S.area = 'rural'; out.push(L({}), L({dual: true})); S.profile = 'moto'; out.push(L({}), L({dual: true}), L({lim: 90, dual: true})); S.profile = 'car';
+          store.set('signs', {9: 70}); out.push(L({lim: 90})); store.set('signs', {}); S.area = null; return out; })()""")
+        check("Bảng giới hạn: có số thì dùng số, thiếu căn cứ thì không hiện", r == [None, 50, 60, 80, None, 120, 50, 80, 90, 60, 70, 70, 70], r)
 
         # --- 5. Giới hạn đổi phải ổn định 3 lần mới đọc ---
-        r = await pg.evaluate("(() => { S.limShown = 50; const out=[limitChanged(80), limitChanged(80), limitChanged(80), limitChanged(80)]; return out; })()")
+        r = await pg.evaluate("(() => { S.limShown = 50; const out=[limitChanged(80, true), limitChanged(80, true), limitChanged(80, true), limitChanged(80, true)]; return out; })()")
         check("Đổi giới hạn: chỉ đọc 1 lần sau 3 lần đo", r[0] == "" and r[1] == "" and "80" in r[2] and r[3] == "", r)
 
         # --- 6. Dẫn đường qua camera trên tuyến ---

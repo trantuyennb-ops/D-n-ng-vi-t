@@ -31,6 +31,20 @@ def route_json():
     pts = [[105.60 + i * 100 / (111320 * math.cos(math.radians(21.05))), 21.05] for i in range(LEN // 100 + 1)]
     st = lambda t, p: {'name': 'Quốc lộ 2', 'distance': LEN, 'duration': 800, 'maneuver': {'type': t, 'location': p, 'bearing_after': 90}, 'intersections': []}
     return {'code': 'Ok', 'routes': [{'distance': LEN, 'duration': 800, 'geometry': {'coordinates': pts}, 'legs': [{'steps': [st('depart', pts[0]), st('arrive', pts[-1])]}]}]}
+ESRI = [('25 Đường Lê Duẩn, Cửa Nam, Hà Nội, 11018', 21.0273, 105.8416, 'PointAddress'), ('Phú Lộc, Phù Ninh, Phú Thọ', 21.4318, 105.2907, 'Locality'), ('Yên Nhân, Yên Từ, Ninh Bình', 20.1221, 106.0409, 'Locality')]
+LOCATE = [{'edges': []}]
+EDGE_OF = lambda p: {'way_id': 1, 'names': ['QL.2', 'Quốc lộ 2'], 'road_class': 'trunk', 'use': 'road', 'traversability': 'forward', 'lane_count': 2, 'density': 5, 'speed_limit': 90, 'bridge': False}
+def decode(e):
+    out, i, v = [], 0, [0, 0]
+    while i < len(e):
+        for k in (0, 1):
+            sh = r = 0
+            while True:
+                b = ord(e[i]) - 63; i += 1; r |= (b & 31) << sh; sh += 5
+                if b < 32: break
+            v[k] += ~(r >> 1) if r & 1 else r >> 1
+        out.append((v[0] / 1e6, v[1] / 1e6))
+    return out
 async def handle(route):
     u = urlparse(route.request.url); h = u.hostname; q = parse_qs(u.query)
     try:
@@ -43,6 +57,16 @@ async def handle(route):
         if 'photon' in h:
             return await route.fulfill(json={'features': [{'geometry': {'coordinates': [105.4, 21.3]}, 'properties': {'name': n, 'street': s, 'city': c, 'state': p, 'countrycode': 'VN'}} for n, s, c, p in JUNK]}, headers=CORS)
         if 'routing' in h: return await route.fulfill(json=route_json(), headers=CORS)
+        if 'valhalla' in h:
+            j = json.loads(q['json'][0])
+            if 'locate' in u.path: return await route.fulfill(json=LOCATE, headers=CORS)
+            n = 0; e = j['encoded_polyline']; pts = decode(e); mm = []; ed = {}
+            for p in pts:
+                a = EDGE_OF(p); k = json.dumps(a); ed.setdefault(k, len(ed)); mm.append({'lat': p[0], 'lon': p[1], 'edge_index': ed[k], 'distance_from_trace_point': 2})
+            return await route.fulfill(json={'edges': [json.loads(k) for k in ed], 'matched_points': mm}, headers=CORS)
+        if 'geocode.arcgis' in h:
+            ws = fold(q['singleLine'][0]).split(); out = [{'address': a, 'location': {'y': y, 'x': x}, 'score': 98, 'attributes': {'Addr_type': t}} for a, y, x, t in ESRI if all(w in fold(a).split() for w in ws)]
+            return await route.fulfill(json={'candidates': out}, headers=CORS)
         if 'overpass' in h: await asyncio.sleep(.2); return await route.fulfill(json={'elements': []}, headers=CORS)
         tiles['n'] += 1; await asyncio.sleep(tiles['delay']); return await route.fulfill(body=PNG, content_type='image/png', headers={**CORS, 'Cache-Control': 'max-age=9999'})
     except Exception: pass
@@ -68,13 +92,14 @@ async def main():
         if SHOT: await pg.screenshot(path=SHOT + '/tim_kiem.png')
         gaps = [y - x for x, y in zip(nomi_times, nomi_times[1:])]; check('Không hỏi máy chủ quá 1 lần/giây', all(g > .95 for g in gaps), [round(g, 2) for g in gaps])
         r = await go('Yên Nhân Yên Mô Ninh Bình'); check('Đủ xã huyện tỉnh', 'Xã Yên Nhân' in r[0] and 'Yên Mô' in r[0] and 'Yên Từ' in r[0], r)
-        r = await go('xóm Yên Hòa Yên Nhân Yên Mô Ninh Bình'); check('Xóm + xã + huyện + tỉnh: ra đúng xã', 'Xã Yên Nhân' in r[0], r)
+        r = await go('xóm Yên Hòa Yên Nhân Yên Mô Ninh Bình'); check('Xóm + xã: ra đúng xã, nói rõ chưa có xóm', 'chưa có xóm' in r[0] and 'Xã Yên Nhân' in r[1], r)
         r = await go('xã Khánh Thượng Yên Mô Ninh Bình'); check('Xã cũ khác', 'Xã Khánh Thượng' in r[0], r)
         r = await go('yen nhan yen mo'); check('Gõ không dấu', 'Yên Nhân' in r[0], r)
         r = await go('chợ Rồng Ninh Bình'); check('Chợ + tỉnh', 'Chợ Rồng' in r[0] and 'Ninh Bình' in r[0], r)
         r = await go('Yên Nhân Yên Mô Hà Nam'); check('Tỉnh cũ/mới đã sáp nhập vẫn ra', any('Yên Mô' in x for x in r), r)
         r = await go('bệnh viện Bạch Mai'); check('Bệnh viện', 'Bệnh viện Bạch Mai' in r[0], r)
-        r = await go('12 Nguyễn Trãi Hà Nội'); check('Số nhà + đường', 'Đường Nguyễn Trãi' in r[0], r)
+        r = await go('12 Nguyễn Trãi Hà Nội'); check('Không có số nhà: nói rõ, đưa đúng đường', 'Chưa có đúng số 12' in r[0] and 'Đường Nguyễn Trãi' in r[1], r)
+        r = await go('25 Lê Duẩn Hà Nội'); check('Có đúng số nhà (nguồn Esri)', r[0].startswith('📍 25 Đường Lê Duẩn'), r)
         r = await go('Phú Lộc'); check('Tên trùng: nơi gần xe hơn đứng trước', 'Phú Thọ' in r[0], r)
         r = await go('chợ Abcxyz Phú Thọ'); check('Không có thì nói không có, không đưa bừa', len(r) == 1 and 'chưa có' in r[0], r)
         await pg.evaluate("i => { S.activeInput='to'; const e=document.getElementById('inTo'); e.value='cham Tràng'; onSearchInput({target:e, delay:0}); }", 0); await pg.wait_for_timeout(200)
@@ -121,12 +146,12 @@ async def main():
         n = await pg.evaluate("(() => { let n = 0; const A = window.AudioContext; window.AudioContext = function () { n++; return new A(); }; S.audio = null; for (let i = 0; i < 12; i++) beep(); window.AudioContext = A; return n; })()")
         check('Tiếng tít dùng chung một bộ phát', n == 1, n)
         # kéo tay khi bản đồ đang xoay 90 độ
-        await pg.evaluate("S.heading = 90; S.nav = true; applyRot(true)"); await pg.wait_for_timeout(1200)
+        await pg.evaluate("S.heading = 90; S.nav = true; showCar(false); applyRot(true, 40)"); await pg.wait_for_timeout(1200)
         q0 = await pg.evaluate("(() => { const m = meMarker.getElement().getBoundingClientRect(); return [m.left, m.top]; })()")
         await pg.mouse.move(700, 200); await pg.mouse.down(); await pg.mouse.move(760, 200, steps=6); await pg.wait_for_timeout(300)
         q1 = await pg.evaluate("(() => { const m = meMarker.getElement().getBoundingClientRect(); return [m.left, m.top]; })()"); await pg.mouse.up()
         check('Kéo tay khi bản đồ xoay: đi đúng hướng ngón tay', q1[0] - q0[0] > 40 and abs(q1[1] - q0[1]) < 6, [round(q1[0] - q0[0]), round(q1[1] - q0[1])])
-        await pg.evaluate("S.nav = false; applyRot(false)")
+        await pg.evaluate("S.nav = false; applyRot(false); setFollow(false)")
         check('Không có lỗi JavaScript', not errs, errs); await b.close()
     print('TONG KET:', sum(results), '/', len(results)); sys.exit(0 if all(results) else 1)
 asyncio.run(main())

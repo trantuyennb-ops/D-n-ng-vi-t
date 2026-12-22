@@ -122,6 +122,22 @@ body.night #fInfo b{color:#e8eaed}
 #vState{color:#5f6368;font-size:15px}
 #vText{font-size:24px;font-weight:700;margin:12px 0 16px;min-height:32px;color:#202124}
 body.night #vBox{background:#202124}body.night #vText{color:#e8eaed}
+#zoomBox{position:absolute;right:70px;bottom:20px;z-index:900}
+#zoomBox button{display:block;width:52px;height:52px;border-radius:12px;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.25);font-size:28px;line-height:1;color:#202124}
+#zoomBox button+button{margin-top:8px}
+#btnBack,#btnLevel{position:absolute;z-index:950;border-radius:26px;box-shadow:0 2px 10px rgba(0,0,0,.35);font-weight:700;font-size:16px;padding:13px 18px}
+#btnBack{left:50%;transform:translateX(-50%);bottom:110px;background:#1a73e8;color:#fff}
+#btnLevel{right:12px;top:150px;background:#fff;color:#1a73e8;font-size:14px;padding:11px 14px}
+#car{position:absolute;z-index:850;width:44px;height:44px;margin:-22px 0 0 -22px;pointer-events:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.4))}
+#car svg{display:block;transition:transform 1s linear}
+#pick{position:absolute;top:0;right:0;bottom:0;left:0;z-index:3000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px}
+#pickBox{background:#fff;color:#202124;border-radius:18px;padding:16px;width:100%;max-width:460px;max-height:100%;overflow:auto}
+#pickBox b{display:block;font-size:17px;margin-bottom:10px}#pickBox small{display:block;color:#5f6368;margin-bottom:10px}
+#pickBox button{margin:4px;padding:12px 16px;border-radius:12px;background:#f1f3f4;font-size:17px;font-weight:600}
+#pickBox button.wide{display:block;width:calc(100% - 8px);text-align:left}
+#lim,#fLim{cursor:pointer}
+@media (orientation:landscape) and (min-width:700px){#btnBack{left:calc(50% + 210px);bottom:24px}#btnLevel{top:12px}}
+body.night #zoomBox button,body.night #btnLevel,body.night #pickBox{background:#303134;color:#e8eaed}body.night #pickBox button{background:#3c4043;color:#e8eaed}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -155,6 +171,11 @@ body.night #vBox{background:#202124}body.night #vText{color:#e8eaed}
   <button id="btnLoc" title="Vị trí của tôi">◎</button>
   <button id="btnDiag" title="Kiểm tra lỗi">🔧</button>
 </div>
+<div id="zoomBox"><button id="zIn">+</button><button id="zOut">−</button></div>
+<button id="btnBack" hidden>◎ Về vị trí xe</button>
+<button id="btnLevel" hidden>⇅ Trên cao / Dưới</button>
+<div id="car" hidden><svg viewBox="0 0 44 44" width="44" height="44"><circle cx="22" cy="22" r="19" fill="#1a73e8" stroke="#fff" stroke-width="4"/><path d="M22 8 L31 30 L22 25 L13 30 Z" fill="#fff"/></svg></div>
+<div id="pick" hidden><div id="pickBox"></div></div>
 
 <div id="sheet" class="card" hidden>
   <div id="alts"></div>
@@ -163,6 +184,7 @@ body.night #vBox{background:#202124}body.night #vText{color:#e8eaed}
     <button class="pri" id="btnGo">▶ Bắt đầu</button>
     <button id="btnSim">Mô phỏng</button>
     <button id="btnSteps">Các bước</button>
+    <button id="btnPin">📍 Xem điểm</button>
   </div>
   <div id="steps"></div>
 </div>
@@ -206,7 +228,7 @@ const S = {
   me: null, acc: 999, heading: 0, speed: 0, lastPos: null,
   origin: null, dest: null, profile: 'car',
   routes: [], sel: 0, layers: [],
-  nav: false, sim: null, follow: true, voice: true,
+  trail: [], nav: false, sim: null, follow: true, voice: true,
   hintIdx: 0, offCount: 0, lastReroute: 0, spoken: {}, wake: null, activeInput: null
 };
 
@@ -355,25 +377,54 @@ applyNight(); setInterval(applyNight, 60000);
 const meIcon = L.divIcon({className: 'me', iconSize: [26,26], iconAnchor: [13,13],
   html: '<svg viewBox="0 0 26 26"><circle cx="13" cy="13" r="11" fill="#1a73e8" stroke="#fff" stroke-width="3"/><path d="M13 5 L18 17 L13 14.5 L8 17 Z" fill="#fff"/></svg>'});
 let meMarker = null, accCircle = null;
-const destMarker = L.marker([0,0], {icon: L.divIcon({className: 'pin', html: '📍', iconSize: [30,30], iconAnchor: [15,28]})});
+const destMarker = L.marker([0,0], {draggable: true, autoPan: true, icon: L.divIcon({className: 'pin', html: '📍', iconSize: [30,30], iconAnchor: [15,28]})});
 const originMarker = L.marker([0,0], {icon: L.divIcon({className: 'pin', html: '🟢', iconSize: [30,30], iconAnchor: [15,15]})});
 
-map.on('dragstart', () => { S.follow = false; $('btnLoc').classList.remove('on'); });
+map.on('dragstart', () => setFollow(false, true));
 // Khung bản đồ đang xoay: đổi hướng kéo tay cho khớp với màn hình
 map.dragging._draggable.on('predrag', function () {
   if (!S.rotOn) return;
-  const a = toRad(S.rot), d = this._newPos.subtract(this._startPos);
+  // khung xoay làm Leaflet hiểu nhầm là bị phóng to: nhân trả lại tỉ lệ rồi mới đổi hướng
+  const a = toRad(S.rot), d = this._newPos.subtract(this._startPos); d.x *= this._parentScale.x; d.y *= this._parentScale.y;
   this._newPos = this._startPos.add([d.x * Math.cos(a) - d.y * Math.sin(a), d.x * Math.sin(a) + d.y * Math.cos(a)]);
 });
 
 /* ============ GPS ============ */
+// Lọc GPS: bỏ điểm nhảy bất thường, làm mượt hướng xe
+function goodFix(ll, acc, spd, now) {
+  if (S.sim || !S.me || !S.fixT) return true;
+  const dt = Math.min(30, (now - S.fixT) / 1000);
+  // vị trí theo wifi/trạm sóng (sai số lớn) không được đè lên GPS vừa có
+  if (acc > 60 && acc > S.acc * 2 && dt < 25) return false;
+  const maxGo = (Math.max(spd || 0, S.speed || 0) + 12) * dt + Math.min(acc, 60) + 25;
+  if (hav(S.me, ll) > maxGo && (S.badFix = (S.badFix || 0) + 1) < 4) return false; // nhảy xa vô lý; 4 lần liền mới tin
+  return true;
+}
+const angDiff = (a, b) => ((a - b + 540) % 360) - 180;
+function smoothHeading(h, k) {
+  const d = angDiff(h, S.heading || 0);
+  if (S.hOk && Math.abs(d) < 2) return;
+  S.heading = S.hOk ? ((S.heading + d * (Math.abs(d) > 50 ? .8 : k)) % 360 + 360) % 360 : h;
+  S.hOk = true;
+}
 function onPos(p) {
-  const c = p.coords;
-  const ll = [c.latitude, c.longitude];
-  if (S.lastPos && hav(S.lastPos, ll) > 5 && (c.speed == null || c.speed > 1.5)) S.heading = bearing(S.lastPos, ll);
-  if (c.heading != null && !isNaN(c.heading) && (c.speed || 0) > 1) S.heading = c.heading;
-  S.speed = c.speed != null && !isNaN(c.speed) ? c.speed : (S.speed || 0);
-  if (!S.lastPos || hav(S.lastPos, ll) > 5) S.lastPos = ll; S.me = ll; S.acc = c.accuracy || 10;
+  const c = p.coords, now = Date.now();
+  const ll = [c.latitude, c.longitude], acc = c.accuracy || 10;
+  let spd = c.speed != null && !isNaN(c.speed) ? c.speed : null;
+  if (!goodFix(ll, acc, spd, now)) return;
+  S.badFix = 0;
+  if (spd == null) { // máy không báo tốc độ: tự tính từ quãng đường
+    const dt = S.fixT ? (now - S.fixT) / 1000 : 0;
+    spd = S.me && dt > .3 && dt < 10 ? (S.speed || 0) * .5 + Math.min(60, hav(S.me, ll) / dt) * .5 : S.speed || 0;
+    if (spd < 1) spd = 0;
+  }
+  if (S.sim) { if (c.heading != null && !isNaN(c.heading)) { S.heading = c.heading; S.hOk = true; } }
+  else if (c.heading != null && !isNaN(c.heading) && spd > 1.5) smoothHeading(c.heading, .6);
+  else if (S.lastPos && hav(S.lastPos, ll) > 8 && spd > 1.5) smoothHeading(bearing(S.lastPos, ll), .6);
+  if (!S.lastPos || hav(S.lastPos, ll) > 8) S.lastPos = ll;
+  S.speed = spd; S.me = ll; S.acc = acc; S.fixT = now;
+  const tl = S.trail[S.trail.length - 1];
+  if (!tl || hav(tl, ll) > 18) { S.trail.push(ll); if (S.trail.length > 14) S.trail.shift(); }
   if (!meMarker) {
     meMarker = L.marker(ll, {icon: meIcon, zIndexOffset: 1000}).addTo(map);
     accCircle = L.circle(ll, {radius: S.acc, color: '#1a73e8', weight: 1, fillOpacity: .1}).addTo(map);
@@ -394,11 +445,80 @@ function startGPS() {
   }, {enableHighAccuracy: true, maximumAge: 1000, timeout: 20000});
 }
 startGPS();
-$('btnLoc').onclick = () => {
-  if (!S.me) { toast('Đang chờ tín hiệu GPS...'); return; }
-  S.follow = true; $('btnLoc').classList.add('on');
-  if (S.nav) navUpdate(); else map.setView(S.me, Math.max(map.getZoom(), 16));
-};
+/* ============ MÀN HÌNH BÁM THEO XE ============ */
+// Biểu tượng xe đứng yên trên màn hình, bản đồ trượt đều bên dưới (chuyển động thẳng đều giữa hai lần GPS) nên không giật
+function setFollow(on, manual) {
+  S.follow = on;
+  $('btnLoc').classList.toggle('on', on);
+  $('btnBack').hidden = on || !S.nav;
+  if (!on) showCar(false);
+  if (manual) S.touchT = Date.now();
+}
+function showCar(on, x, y, deg) {
+  $('car').hidden = !on;
+  if (meMarker) { meMarker.setOpacity(on ? 0 : 1); accCircle.setStyle({opacity: on ? 0 : 1, fillOpacity: on ? 0 : .1}); }
+  if (!on) { S.carRot = null; return; }
+  $('car').style.left = x + 'px'; $('car').style.top = y + 'px';
+  S.carRot = S.carRot == null ? deg : S.carRot + angDiff(deg, S.carRot); // quay theo đường ngắn nhất
+  const st = $('car').firstElementChild.style; st.webkitTransform = st.transform = `rotate(${S.carRot}deg)`;
+}
+// ll: vị trí sẽ tới sau ~1 giây; hdg: hướng xe; z: mức phóng; rotate: xoay cả bản đồ hay không
+function followView(ll, hdg, z) {
+  if (S.touch || !S.follow) return; // đang chạm tay: không giành bản đồ với người dùng
+  let off = L.point(0, 0);
+  if (S.nav) {
+    applyRot(true, S.headUp ? hdg : 0);
+    showCar(true, S.rotC[0], S.rotC[1], S.headUp ? 0 : hdg);
+  } else {
+    if (isLand()) off = L.point(210, 0);
+    showCar(true, innerWidth / 2 + off.x, innerHeight / 2, hdg);
+  }
+  if (map._animatingZoom) return;
+  const far = !map.getSize().contains(map.latLngToContainerPoint(ll)) || S.fresh;
+  if (map.getZoom() !== z || far) {
+    S.fresh = false;
+    map.setView(map.unproject(map.project(ll, z).subtract(off), z), z, {animate: !far});
+    return;
+  }
+  const d = map.project(ll, z).subtract(off).subtract(map.project(map.getCenter(), z)).round();
+  if (Math.abs(d.x) + Math.abs(d.y) < 2) return;
+  map.panBy(d, {animate: true, duration: 1.1, easeLinearity: 1, noMoveStart: true});
+}
+function advance(ll, hdg, m) { // điểm cách ll m mét theo hướng hdg
+  return [ll[0] + m * Math.cos(toRad(hdg)) / 111320, ll[1] + m * Math.sin(toRad(hdg)) / (111320 * Math.cos(toRad(ll[0])))];
+}
+function backToCar() {
+  S.userZoom = null; S.fresh = true; setFollow(true);
+  if (S.nav) navUpdate(); else if (S.me) map.setView(S.me, Math.max(map.getZoom(), 16));
+}
+$('btnBack').onclick = backToCar;
+$('btnLoc').onclick = () => { if (!S.me) { toast('Đang chờ tín hiệu GPS...'); return; } backToCar(); };
+// Phóng to / thu nhỏ: vẫn bám theo xe, giữ đúng mức người dùng chọn cho tới khi bấm "Về vị trí xe"
+function userZoom(d) {
+  const busy = S.zTo && Date.now() - S.zToT < 700, z = Math.max(5, Math.min(20, (busy ? S.zTo : Math.round(map.getZoom())) + d)); // bấm nhanh nhiều lần: cộng dồn
+  S.userZoom = S.zTo = z; S.touchT = S.zToT = Date.now(); map.stop(); map.setZoom(z);
+  clearTimeout(S.zToI); S.zToI = setTimeout(() => { if (S.userZoom === z && Math.abs(map.getZoom() - z) > 0.1) map.setZoom(z); }, 400);
+}
+$('zIn').onclick = () => userZoom(1);
+$('zOut').onclick = () => userZoom(-1);
+// Chụm hai ngón: phóng quanh chỗ xe; kéo một ngón: xem tự do
+(() => {
+  const el = map.getContainer(); let g = null;
+  el.addEventListener('touchstart', e => {
+    if (e.touches.length === 1) { g = {follow: S.follow, pinch: false}; map.options.touchZoom = S.follow || S.rotOn ? 'center' : true; }
+    else if (g) g.pinch = true;
+    S.touch = true; S.touchT = Date.now();
+  }, true);
+  const end = e => {
+    if (e.touches && e.touches.length) return;
+    S.touch = false; S.touchT = Date.now();
+    if (g && g.pinch) { const f = g.follow; setTimeout(() => { S.userZoom = Math.round(map.getZoom()); if (f && !S.follow) setFollow(true); }, 350); }
+    g = null;
+  };
+  el.addEventListener('touchend', end, true); el.addEventListener('touchcancel', end, true);
+})();
+// Đang dẫn đường mà để bản đồ ở chỗ khác quá 30 giây thì tự quay về xe
+setInterval(() => { if (S.nav && !S.follow && !S.touch && (S.speed || 0) > 3 && Date.now() - (S.touchT || 0) > 30000) backToCar(); }, 3000);
 
 /* ============ TÌM KIẾM ============ */
 let searchT, searchCtrl, searchSeq = 0;
@@ -427,14 +547,14 @@ function parseQuery(q) {
   PROV.forEach(g => g.forEach(p => { if (ends(p) && p.length > fold(prov).length) { group = g; prov = w.slice(-p.split(' ').length).join(' '); } }));
   if (group) w = w.slice(0, -prov.split(' ').length);
   while (w.length > 1 && ['tinh', 'tp'].indexOf(fold(w[w.length - 1])) >= 0) w.pop();
-  let num = false;
-  while (w.length > 2 && (/^\d+[a-z]?([\/-]\d+)*$/i.test(w[0]) || ['so', 'ngo', 'ngach', 'hem'].indexOf(fold(w[0])) >= 0)) { w.shift(); num = true; } // bỏ số nhà, bản đồ ít khi có
+  let num = false, house = '';
+  while (w.length > 2 && (/^\d+[a-z]?([\/-]\d+)*$/i.test(w[0]) || ['so', 'ngo', 'ngach', 'hem'].indexOf(fold(w[0])) >= 0)) { if (/^\d/.test(w[0])) house = w[0].toLowerCase(); w.shift(); num = true; } // bỏ số nhà, bản đồ ít khi có
   let type = '';
   PLACE_TYPES.forEach(t => { const n = t.split(' ').length; if (w.length > n && fold(w.slice(0, n).join(' ')) === t && t.length > type.length) type = t; });
   const tn = type ? type.split(' ').length : 0;
   const core = w.slice(tn).filter((x, i, a) => a.length < 3 || ADMIN.indexOf(fold(x)) < 0); // bỏ chữ xã, huyện, đường...
   const hamlet = ['xom', 'thon', 'to', 'ap', 'ban', 'khu', 'duong', 'pho'].indexOf(fold(w[tn])) >= 0; // chữ đầu là xóm/thôn/đường, không phải tên xã
-  return {num, hamlet, typeW: w.slice(0, tn).join(' '), type, core, coreF: core.map(fold), group, prov};
+  return {num, house, hamlet, typeW: w.slice(0, tn).join(' '), type, core, coreF: core.map(fold), group, prov};
 }
 function scoreItem(it, P) {
   const nameF = fold(it.name), addrF = fold(it.name + ' ' + it.full), n = P.coreF.length;
@@ -449,11 +569,13 @@ function scoreItem(it, P) {
   const exact = run && it.name.normalize('NFC').toLowerCase().indexOf(P.core.slice(at, at + run).join(' ').normalize('NFC').toLowerCase()) >= 0;
   it.dist = S.me ? hav(S.me, [it.lat, it.lng]) : null;
   it.provOk = provOk;
+  const houseOk = !!P.house && (it.house === P.house || fold(it.name).split(' ')[0] === fold(P.house).split(' ')[0]);
+  it.houseOk = houseOk;
   it.relevant = run >= need || !!it.strict;
   it.good = provOk && typeOk && (it.strict || (run >= need && at === 0) || !!it.dOk);
   if (it.ward) it.relevant = true;
   it.score = 40 * run / Math.min(4, n || 1) + (run && at === 0 ? 15 : 0) + (P.type && typeOk ? 20 : 0) + (provOk ? 25 : -40)
-    + (it.dOk ? 30 : 0) + (run && nameF.replace(/^(xa|phuong|thi tran|huyen|duong|pho) /, '') === P.coreF.join(' ') ? 12 : 0) + 15 * restHit + (exact ? 8 : 0) + (it.strict ? 15 : 0) - (it.dist ? Math.min(12, it.dist / 25000) : 0);
+    + (houseOk ? 45 : 0) + (it.dOk ? 30 : 0) + (run && nameF.replace(/^(xa|phuong|thi tran|huyen|duong|pho) /, '') === P.coreF.join(' ') ? 12 : 0) + 15 * restHit + (exact ? 8 : 0) + (it.strict ? 15 : 0) - (it.dist ? Math.min(12, it.dist / 25000) : 0);
   return it;
 }
 /* Xã/phường cũ (trước 7/2025) đóng sẵn trong app: bản đồ đã bỏ tên các xã này sau khi sáp nhập.
@@ -488,8 +610,20 @@ async function nominatimSearch(q, strict, opt) {
     + `&viewbox=${b.getWest()},${b.getNorth()},${b.getEast()},${b.getSouth()}&q=${encodeURIComponent(q)}`, opt)).json();
   return (Array.isArray(data) ? data : []).map(r => {
     const parts = r.display_name.split(', ').filter(x => !/^\d{5,6}$/.test(x) && x !== 'Việt Nam');
-    return {lat: +r.lat, lng: +r.lon, name: r.name || parts[0], full: parts.join(', '), sub: parts.filter((x, i) => i || x !== r.name).slice(0, 5).join(', '), strict};
+    return {lat: +r.lat, lng: +r.lon, name: r.name || (/^\d/.test(parts[0]) ? parts.slice(0, 2).join(' ') : parts[0]), full: parts.join(', '), sub: parts.filter((x, i) => i || x !== r.name).slice(0, 5).join(', '), strict};
   });
+}
+// Esri World Geocoder: có số nhà và nhiều ngõ, xóm mà OpenStreetMap thiếu
+const ESRI_GEO = 'https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&countryCode=VNM&langCode=vi&maxLocations=8&outFields=Addr_type,PlaceName';
+async function esriSearch(q, opt) {
+  try {
+    const at = S.me ? `&location=${S.me[1].toFixed(4)},${S.me[0].toFixed(4)}` : '';
+    const j = await (await fetch(`${ESRI_GEO}${at}&singleLine=${encodeURIComponent(q)}`, opt)).json();
+    return (j.candidates || []).filter(c => c.score >= 75).map(c => {
+      const parts = c.address.split(', ').filter(x => !/^\d{5,6}$/.test(x)), type = c.attributes.Addr_type;
+      return {lat: c.location.y, lng: c.location.x, name: parts[0], full: parts.join(', '), sub: parts.slice(1).join(', '), house: /Address|Subaddress/.test(type) ? (parts[0].match(/^\d+[\w\/-]*/) || [''])[0].toLowerCase() : '', area: type === 'Locality'};
+    });
+  } catch (e) { if (e.name === 'AbortError') throw e; return []; }
 }
 async function photon(q, opt) {
   try {
@@ -525,8 +659,10 @@ async function searchPlaces(q, opt, alive, onPart) {
   const nomi = (x, strict) => nominatimSearch(x, strict, opt).catch(e => { if (e.name === 'AbortError') throw e; failed++; err = e; return []; });
   const local = await wardSearch(P);
   if (alive() && local.some(w => w.dOk)) onPart(rankItems(local, P)); // hiện ngay xã tìm thấy trong máy, không chờ mạng
-  const first = await Promise.all([nomi(q, true), photon(q, opt)]);
-  all = local.concat(first[0], first[1]);
+  const first = await Promise.all([nomi(q, true), photon(q, opt), esriSearch(q, opt)]);
+  // xã đã có sẵn trong app thì không lặp lại điểm cùng tên của Esri
+  const es = first[2].filter(x => !(x.area && local.some(l => fold(l.name).replace(/^(xa|phuong|thi tran) /, '') === fold(x.name) && hav([l.lat, l.lng], [x.lat, x.lng]) < 4000)));
+  all = local.concat(first[0], first[1], es);
   let ranked = rankItems(all, P);
   const qs = relaxQueries(P, q);
   for (let i = 0; i < qs.length && !ranked.some(it => it.good && (!it.ward || it.dOk)); i++) {
@@ -581,7 +717,13 @@ function onSearchInput(e) {
       if (!res || !alive()) return;
       const want = ((res.P.typeW ? res.P.typeW + ' ' : '') + res.P.core.slice(0, 2).join(' ')).trim();
       if (!res.items.length) showSugg([note(`Bản đồ chưa có "${want}". Thử tên xã, tên đường gần đó, hoặc chạm vào bản đồ để chọn điểm.`)]);
-      else showSugg((res.good ? [] : [note(`Bản đồ chưa có đúng "${want}". Nơi gần đúng nhất:`)]).concat(withDist(res.items)));
+      else {
+        const top = res.items[0], w = [];
+        if (!res.good) w.push(note(`Bản đồ chưa có đúng "${want}". Nơi gần đúng nhất:`));
+        else if (res.P.house && !top.houseOk) w.push(note(`Chưa có đúng số ${res.P.house}. Đây là đường đó, chọn rồi kéo ghim đỏ tới đúng nhà:`));
+        else if (res.P.hamlet && top.ward) w.push(note('Bản đồ chưa có xóm/thôn này. Đây là trung tâm xã, chọn rồi kéo ghim đỏ tới đúng chỗ:'));
+        showSugg(w.concat(withDist(res.items)));
+      }
     } catch (err) { if (err.name !== 'AbortError' && alive()) toast('Lỗi tìm kiếm: ' + (err.message || err) + ' — bấm 🔧 để kiểm tra', 5000); }
   }, e.delay != null ? e.delay : 600);
 }
@@ -615,8 +757,19 @@ function pick(it) {
 function setDest(d) {
   S.dest = d; $('inTo').value = d.name;
   destMarker.setLatLng([d.lat, d.lng]).addTo(map);
+  setFollow(false); map.setView([d.lat, d.lng], 16, {animate: false}); // cho xem ngay chỗ vừa chọn
   route();
 }
+destMarker.on('dragend', () => {
+  if (!S.dest || S.nav) return;
+  const p = destMarker.getLatLng();
+  S.dest = Object.assign({}, S.dest, {lat: p.lat, lng: p.lng}); addRecent(S.dest);
+  toast('Đã chuyển điểm đến'); S.keepView = true; route();
+});
+$('btnPin').onclick = () => {
+  if (!S.dest) return;
+  map.setView([S.dest.lat, S.dest.lng], 18); toast('Kéo ghim đỏ tới đúng chỗ nếu bị lệch', 4500);
+};
 if (window.Android && Android.voiceSearch) $('btnMic').hidden = false;
 $('btnMic').onclick = () => {
   S.activeInput = 'to';
@@ -746,23 +899,21 @@ function prep(r) {
   const cum = [0];
   for (let i = 1; i < c.length; i++) cum.push(cum[i-1] + hav(c[i-1], c[i]));
   const steps = [];
-  let idx = 0;
+  let idx = 0, want = 0;
   r.legs.forEach(leg => leg.steps.forEach(st => {
     const loc = [st.maneuver.location[1], st.maneuver.location[0]];
+    // Chỗ rẽ nằm đúng ở quãng đường cộng dồn mà máy chủ báo: chỉ dò quanh đó, không nhầm khi đường vòng lại chỗ cũ
     let best = idx, bd = Infinity;
     for (let i = idx; i < c.length; i++) {
-      const d = hav(c[i], loc);
+      if (cum[i] < want * .99 - 60) continue;
+      if (cum[i] > want * 1.01 + 60) break;
+      const d = hav(c[i], loc) + Math.abs(cum[i] - want) * .02;
       if (d < bd) { bd = d; best = i; }
-      if (bd < 1 || (i - idx > 400 && d > bd + 500)) break;
     }
-    idx = best;
+    idx = best; want += st.distance || 0;
     steps.push(Object.assign({}, st, {at: cum[best], text: instr(st), icon: arrow(st)}));
   }));
-  const ms = [];
-  r.legs.forEach(leg => ((leg.annotation && leg.annotation.maxspeed) || []).forEach(m => ms.push(m && m.speed ? Math.round(m.unit === 'mph' ? m.speed * 1.609 : m.speed) : null)));
-  const sp = [];
-  r.legs.forEach(leg => ((leg.annotation && leg.annotation.speed) || []).forEach(v => sp.push(v || 0)));
-  return {coords: c, cum, total: cum[cum.length-1], duration: r.duration, distance: r.distance, steps, maxspeed: ms, speeds: sp, cams: []};
+  return {coords: c, cum, total: cum[cum.length-1], duration: r.duration, distance: r.distance, steps, sg: [], sgTo: 0, cams: []};
 }
 
 // Chấm điểm tuyến: nhanh nhất, ngắn nhất, dễ đi nhất (ít chỗ rẽ), và tuyến đề xuất cân bằng cả ba
@@ -835,13 +986,16 @@ function prefetchAhead(r, i, along, zoom) {
 }
 function clearRoute() { S.layers.forEach(l => map.removeLayer(l)); S.layers = []; S.routes = []; }
 
-async function fetchRoute(from, to) {
+let routeSeq = 0;
+async function fetchRoute(from, to, hdg) {
+  // đang chạy: báo hướng xe để máy chủ không vẽ tuyến ở chiều ngược lại của đường đôi
+  const dir = hdg == null ? '' : `&bearings=${Math.round(hdg) % 360},50;`;
   const q = `${from[1]},${from[0]};${to[1]},${to[0]}?overview=full&geometries=geojson&steps=true&alternatives=3`;
   let lastErr;
   for (const base of ROUTERS[S.profile]) {
     try {
-      const res = await fetch(base + q);
-      const j = await res.json();
+      let j = await (await fetch(base + q + dir)).json();
+      if (dir && !(j.code === 'Ok' && j.routes.length)) j = await (await fetch(base + q)).json();
       if (j.code === 'Ok' && j.routes.length) return j.routes;
       lastErr = new Error(j.message || j.code);
     } catch (e) { lastErr = e; }
@@ -849,20 +1003,22 @@ async function fetchRoute(from, to) {
   throw lastErr;
 }
 
-async function route(keepNav = false) {
-  const from = S.origin ? [S.origin.lat, S.origin.lng] : S.me;
+async function route(keepNav = false, at) {
+  const from = at || (S.origin ? [S.origin.lat, S.origin.lng] : S.me);
   if (!from) { toast('Đang chờ GPS... hoặc nhập điểm xuất phát'); return; }
   if (!S.dest) return;
   if (!keepNav) toast('Đang tìm đường...', 1500);
   try {
-    const rs = await fetchRoute(from, [S.dest.lat, S.dest.lng]);
+    const seq = ++routeSeq, rs = await fetchRoute(from, [S.dest.lat, S.dest.lng], !S.origin && (S.speed || 0) > 2.5 ? S.heading : null);
+    if (seq !== routeSeq) return; // đã có yêu cầu mới hơn
     clearRoute();
     S.routes = rs.map(prep); rankRoutes(); S.sel = S.rec;
     if (S.origin) originMarker.setLatLng(from).addTo(map); else map.removeLayer(originMarker);
-    drawRoutes(!keepNav);
+    drawRoutes(!keepNav && !S.keepView); S.keepView = false;
     if (keepNav) matchCams(); else loadCams();
     prefetchRoute(S.routes[S.sel]);
-    if (keepNav) { S.hintIdx = 0; S.spoken = {}; S.offCount = 0; if (S.nav) { toast('✅ Đã có đường mới'); say('Đã tìm được đường mới. ' + fmtDur(S.routes[S.sel].duration) + ' nữa đến nơi.', true); } }
+    loadSpeeds(S.routes[S.sel], 0);
+    if (keepNav) { S.hintIdx = 0; S.spoken = {}; S.nf = null; S.off = null; if (S.nav) { toast('✅ Đã có đường mới'); say('Đã tìm được đường mới. ' + fmtDur(S.routes[S.sel].duration) + ' nữa đến nơi.', true); } }
     else showSheet();
   } catch (e) {
     toast('Không tìm được đường: ' + (e.message || 'lỗi mạng'), 4000);
@@ -916,11 +1072,10 @@ rotBtn();
 $('btnRot').onclick = () => {
   S.headUp = !S.headUp; store.set('headUp', S.headUp); rotBtn();
   toast(S.headUp ? 'Bản đồ xoay theo hướng đi' : 'Hướng Bắc luôn ở trên');
-  if (!S.headUp) applyRot(false);
-  if (S.nav) { S.follow = true; navUpdate(); }
+  if (S.nav) backToCar();
 };
 // Phóng to khung bản đồ bằng đường chéo màn hình, đặt vị trí xe ở giữa khung rồi xoay cả khung
-function applyRot(on) {
+function applyRot(on, hdg) {
   const el = map.getContainer();
   if (!on) {
     if (S.rotOn) {
@@ -934,37 +1089,136 @@ function applyRot(on) {
   const cx = isLand() ? 210 + W / 2 : W / 2, cy = H * 0.66;
   // Khung phải đủ lớn để phủ góc màn hình xa nhất khi xoay quanh vị trí xe
   const dx = Math.max(cx, W - cx), dy = Math.max(cy, H - cy), D = Math.ceil(2 * Math.sqrt(dx * dx + dy * dy)) + 4;
+  S.rotC = [cx, cy];
   if (!S.rotOn || S.rotD !== D) {
+    if (!S.rotOn) S.fresh = true;
     S.rotOn = true; S.rotD = D;
-    Object.assign(el.style, {width: D + 'px', height: D + 'px', left: (cx - D / 2) + 'px', top: (cy - D / 2) + 'px', right: 'auto', bottom: 'auto', transition: 'transform .8s linear'});
+    Object.assign(el.style, {width: D + 'px', height: D + 'px', left: (cx - D / 2) + 'px', top: (cy - D / 2) + 'px', right: 'auto', bottom: 'auto', transition: 'transform 1s linear'});
     map.invalidateSize({pan: false});
   }
-  const h = S.heading || 0, d = ((h - S.rotPrev + 540) % 360) - 180;
+  const h = hdg || 0, d = angDiff(h, S.rotPrev);
+  if (Math.abs(d) < 1.5) return;
   S.rotPrev = h; S.rot += d;
   el.style.webkitTransform = el.style.transform = `rotate(${-S.rot}deg)`;
 }
 
-/* ============ GIỚI HẠN TỐC ĐỘ THEO KHU VỰC (Thông tư 38/2024) ============ */
-// Trong khu đông dân cư: 60 (đường đôi) / 50 (đường hai chiều).
-// Ngoài khu đông dân cư: ô tô con 90 / 80, xe mô tô 70 / 60. Đường cao tốc: theo biển báo.
-// App không đọc được biển báo nên chỉ ƯỚC TÍNH; khi không chắc luôn lấy mức THẤP để an toàn:
-//  - coi là đường hai chiều (trừ khi bản đồ ghi rõ tốc độ)
-//  - chỉ coi là "ngoài khu dân cư" khi quanh đó KHÔNG có khu dân cư / nhà cửa trên bản đồ
-S.area = 'urban'; S.areaAt = null; S.areaT = 0; S.areaBusy = false;
-function isExpressway(step) {
-  if (!step) return false;
-  const name = (step.name || '') + ' ' + (step.ref || '');
-  if (/cao tốc|\bCT[.\s]?\d/i.test(name)) return true;
-  const it = step.intersections || [];
-  return it.some(x => (x.classes || []).indexOf('motorway') >= 0);
+/* ============ GIỚI HẠN TỐC ĐỘ ============ */
+// Thứ tự ưu tiên: (1) biển báo người dùng tự nhập cho đoạn đường; (2) số ghi trên bản đồ cho đúng đoạn đang chạy (viền liền);
+// (3) ước tính theo Thông tư 38/2024 (viền đứt): trong khu dân cư 60 đường đôi / 50 đường hai chiều;
+//     ngoài khu dân cư ô tô 90 / 80, xe máy 70 / 60. Không đủ căn cứ thì KHÔNG hiện, để tránh báo sai.
+const VALHALLA = 'https://valhalla1.openstreetmap.de/';
+S.area = null; S.areaAt = null; S.areaT = 0; S.areaBusy = false;
+function encPoly(pts) {
+  let out = '', py = 0, px = 0;
+  const put = d => { let v = d < 0 ? ~(d << 1) : d << 1; while (v >= 0x20) { out += String.fromCharCode((0x20 | (v & 0x1f)) + 63); v >>= 5; } out += String.fromCharCode(v + 63); };
+  pts.forEach(p => { const y = Math.round(p[0] * 1e6), x = Math.round(p[1] * 1e6); put(y - py); put(x - px); py = y; px = x; });
+  return out;
 }
-function estLimitFor(step) {
-  if (S.profile === 'bike' || S.profile === 'foot') return null;
-  if (isExpressway(step)) return null; // cao tốc: mỗi đoạn có biển riêng
-  if (S.area !== 'rural') return 50;
-  return S.profile === 'moto' ? 60 : 80;
+// Khớp vệt điểm vào mạng đường: trả về từng điểm đang nằm trên đoạn đường nào
+async function traceEdges(pts) {
+  const q = {encoded_polyline: encPoly(pts), costing: 'auto', shape_match: 'map_snap', filters: {action: 'include', attributes: ['edge.names', 'edge.way_id', 'edge.speed_limit', 'edge.road_class',
+    'edge.lane_count', 'edge.traversability', 'edge.density', 'edge.bridge', 'edge.use', 'matched.edge_index', 'matched.point', 'matched.distance_from_trace_point']}};
+  const j = await (await fetchT(VALHALLA + 'trace_attributes?json=' + encodeURIComponent(JSON.stringify(q)), 20000)).json();
+  const E = (j.edges || []).map(e => ({way: e.way_id, lim: +e.speed_limit > 0 ? +e.speed_limit : 0, cls: e.road_class, use: e.use, bridge: !!e.bridge, den: e.density || 0,
+    dual: e.traversability !== 'both' && (e.lane_count || 1) >= 2, name: (e.names || []).filter(n => !/^[A-Z]{2}\.?\d/.test(n))[0] || (e.names || [])[0] || ''}));
+  return (j.matched_points || []).map(m => ({e: E[m.edge_index] || null, ll: [m.lat, m.lon], d: m.distance_from_trace_point || 0}));
 }
-function estLimit(r, i, step) { return estLimitFor(step); }
+// Lấy tốc độ cho 15 km tuyến kế tiếp
+async function loadSpeeds(r, from) {
+  if (!r || r.sgBusy || S.profile === 'bike' || S.profile === 'foot') return;
+  r.sgBusy = true;
+  const pts = [], own = []; let i = from;
+  for (; i < r.coords.length - 1 && pts.length < 350 && r.cum[i] < r.cum[from] + 15000; i++) {
+    if (r.cum[i+1] - r.cum[i] < 6 && i > from) continue;
+    pts.push([(r.coords[i][0] + r.coords[i+1][0]) / 2, (r.coords[i][1] + r.coords[i+1][1]) / 2]); own.push(i); // giữa đoạn: chắc chắn thuộc đúng đoạn đường
+  }
+  try {
+    if (pts.length > 1) (await traceEdges(pts)).forEach((m, k) => { if (m.e && m.d < 25) r.sg[own[k]] = m.e; });
+    for (let k = from; k < i; k++) if (!r.sg[k] && r.sg[k-1]) r.sg[k] = r.sg[k-1];
+    r.sgTo = i;
+  } catch (e) { r.sgRetry = Date.now() + 20000; }
+  r.sgBusy = false;
+}
+function isMotorway(e) { return !!e && e.cls === 'motorway'; }
+// Trả về {lim, exact}
+function limitOf(e) {
+  const none = {lim: null, exact: false};
+  if (!e || S.profile === 'bike' || S.profile === 'foot') return none;
+  const mine = store.get('signs', {})[e.way];
+  if (mine) return {lim: mine, exact: true};
+  const moto = S.profile === 'moto';
+  if (e.lim) return {lim: moto && !isMotorway(e) ? Math.min(e.lim, e.dual ? 70 : 60) : e.lim, exact: true};
+  if (isMotorway(e) || e.use === 'ramp' || e.use === 'turn_channel') return none; // cao tốc, đường dẫn: có biển riêng
+  if (['residential', 'service_other', 'unclassified'].indexOf(e.cls) >= 0) return {lim: 50, exact: false};
+  if (e.den >= 8 || S.area === 'urban') return {lim: e.dual ? 60 : 50, exact: false};
+  if (S.area === 'rural') return {lim: moto ? (e.dual ? 70 : 60) : (e.dual ? 90 : 80), exact: false};
+  return none;
+}
+function needArea(e) { return !!e && !e.lim && e.den < 8 && !isMotorway(e) && e.use !== 'ramp'; }
+// Đoạn đường đang chạy khi không dẫn đường (và để kiểm tra trên cao / dưới thấp khi dẫn đường)
+S.edge = null; S.edgeAt = null; S.edgeT = 0;
+function trackEdge(onMatch) {
+  if (S.edgeBusy || S.trail.length < 3 || (S.speed || 0) < 2) return;
+  const quick = S.lvN > 0; // vừa thấy lệch tầng: kiểm tra lại sớm để xác nhận
+  if (S.edgeAt && (Date.now() - S.edgeT < (quick ? 3000 : 6000) || hav(S.edgeAt, S.me) < (quick ? 50 : 150))) return;
+  S.edgeBusy = true; S.edgeAt = S.me.slice(); S.edgeT = Date.now();
+  traceEdges(S.trail.slice()).then(ms => {
+    S.edgeBusy = false;
+    const m = ms[ms.length - 1];
+    if (m && m.e && m.d < 30) { S.edge = m.e; if (onMatch) onMatch(ms); }
+  }).catch(() => { S.edgeBusy = false; });
+}
+// Chạm vào biển tốc độ để nhập đúng số trên biển báo thật, app nhớ cho đoạn đường này
+function pickLimit(e) {
+  if (!e || !e.way) { toast('Chưa xác định được đoạn đường, thử lại sau vài giây'); return; }
+  const save = v => { const m = store.get('signs', {}); if (v) m[e.way] = v; else delete m[e.way]; store.set('signs', m); $('pick').hidden = true; toast(v ? `Đã nhớ ${v} km/h cho đoạn này` : 'Đã bỏ số tự nhập'); };
+  openPick('Biển báo thật ở đoạn này là bao nhiêu?', e.name || '', [40, 50, 60, 70, 80, 90, 100, 120].map(v => [String(v), () => save(v)]).concat([['Bỏ số tự nhập', () => save(0)], ['Đóng', () => { $('pick').hidden = true; }]]));
+}
+function openPick(title, sub, opts, wide) {
+  const b = $('pickBox'); b.innerHTML = `<b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}`;
+  opts.forEach(o => { const x = document.createElement('button'); x.textContent = o[0]; if (wide) x.className = 'wide'; x.onclick = o[1]; b.appendChild(x); });
+  $('pick').hidden = false;
+}
+$('lim').onclick = () => pickLimit(S.navEdge);
+$('fLim').onclick = () => pickLimit(S.edge);
+
+/* ============ ĐƯỜNG TRÊN CAO / ĐƯỜNG DƯỚI ============ */
+// GPS không cho biết độ cao. App so vệt xe chạy (có đoạn dốc lên/xuống) với hai tầng đường; nếu hai tầng chồng khít thì người lái tự chọn.
+S.lvN = 0; S.lvLock = 0;
+function checkLevel(ms, r, i) {
+  if (Date.now() < S.lvLock || !r.sg[i]) { S.lvN = 0; return; }
+  const m = ms[ms.length - 1], ways = {};
+  for (let k = 0; k < r.sg.length; k++) if (r.sg[k] && r.cum[k+1] > r.cum[i] - 150 && r.cum[k] < r.cum[i] + 150) ways[r.sg[k].way] = 1; // các đoạn của tuyến quanh xe
+  const last = S.trail.slice(-6), dr = last.reduce((t, p) => t + project(p, r).d, 0) / last.length;
+  const dm = ms.slice(-6).reduce((t, x) => t + x.d, 0) / Math.min(6, ms.length);
+  const other = !ways[m.e.way] && (m.e.bridge !== r.sg[i].bridge || m.e.cls !== r.sg[i].cls);
+  if (!(other && dr > 9 && dm < dr - 5)) { S.lvN = 0; return; }
+  if (++S.lvN < 2) return;
+  switchLevel(m.e, m.ll, true);
+}
+function levelName(e) { return (e.name || (e.use === 'ramp' ? 'Đường dẫn' : 'Đường không tên')); }
+function switchLevel(e, ll, auto) {
+  S.lvN = 0; S.lvLock = Date.now() + 90000; S.edge = e; S.lastReroute = Date.now();
+  const w = e.bridge || isMotorway(e) ? 'đường trên cao' : 'đường bên dưới';
+  say((auto ? 'Bạn đang đi ' : 'Đã chuyển sang ') + w + '.'); toast(`⇅ ${levelName(e)}`, 4000);
+  if (S.nav) { S.origin = null; route(true, ll); }
+}
+$('btnLevel').onclick = async () => {
+  if (!S.me) return;
+  toast('Đang xem các đường ở đây...', 1500);
+  try {
+    const q = {locations: [{lat: S.me[0], lon: S.me[1], radius: 35}], costing: 'auto', verbose: true};
+    const j = await (await fetchT(VALHALLA + 'locate?json=' + encodeURIComponent(JSON.stringify(q)), 12000)).json();
+    const seen = {}, list = ((j[0] && j[0].edges) || []).filter(x => (S.speed || 0) < 2 || Math.abs(angDiff(x.heading, S.heading)) < 45).map(x => {
+      const c = x.edge.classification, n = x.edge_info.names || [];
+      return {ll: [x.correlated_lat, x.correlated_lon], e: {way: x.edge_info.way_id, lim: +x.edge_info.speed_limit > 0 ? +x.edge_info.speed_limit : 0, cls: c.classification, use: c.use, bridge: x.edge.bridge, den: 9,
+        dual: (x.edge.lane_count || 1) >= 2, name: n.filter(t => !/^[A-Z]{2}\.?\d/.test(t))[0] || n[0] || ''}};
+    }).filter(x => x.e.cls !== 'service_other').filter(x => { const k = levelName(x.e) + x.e.bridge + x.e.use; return seen[k] ? false : (seen[k] = 1); }).slice(0, 6);
+    if (!list.length) { toast('Không thấy đường nào khác ở đây'); return; }
+    openPick('Bạn đang đi trên đường nào?', '', list.map(x => [(x.e.bridge || isMotorway(x.e) ? '⬆ Trên cao: ' : '⬇ Bên dưới: ') + levelName(x.e) + (x.e.use === 'ramp' && x.e.name ? ' (đường dẫn)' : ''), () => { $('pick').hidden = true; switchLevel(x.e, x.ll, false); }]).concat([['Đóng', () => { $('pick').hidden = true; }]]), true);
+  } catch (e) { toast('Chưa hỏi được máy chủ, thử lại sau'); }
+};
+
 // Xác định khu dân cư: hỏi bản đồ xem trong bán kính ~150 m có khu dân cư hoặc nhà cửa không
 async function detectArea(p) {
   const q = `[out:json][timeout:8];(way(around:150,${p[0]},${p[1]})["landuse"~"residential|commercial|retail|industrial"];relation(around:150,${p[0]},${p[1]})["landuse"~"residential|commercial|retail"];way(around:100,${p[0]},${p[1]})["building"];node(around:300,${p[0]},${p[1]})["place"~"city|town|suburb|quarter|neighbourhood"];);out tags 25;`;
@@ -994,21 +1248,18 @@ function areaTick() {
     if (!a) return;
     // Cần 2 lần liên tiếp cùng kết quả mới đổi, tránh nhảy qua lại ở ranh giới
     if (a === S.area) { S.areaCand = null; return; }
-    if (S.areaCand !== a) { S.areaCand = a; S.areaAt = null; return; }
+    if (S.area && S.areaCand !== a) { S.areaCand = a; S.areaAt = null; return; }
     S.areaCand = null; S.area = a;
-    if ((S.nav || S.free) && (S.profile === 'car' || S.profile === 'moto'))
-      say(a === 'urban' ? 'Đi vào khu dân cư. Tốc độ tối đa khoảng 50 ki lô mét một giờ.'
-                        : 'Ra khỏi khu dân cư. Tốc độ tối đa khoảng ' + (S.profile === 'moto' ? 60 : 80) + ' ki lô mét một giờ, chú ý biển báo.', true);
   }).catch(() => { S.areaBusy = false; });
 }
 // Thông báo khi giới hạn tốc độ thay đổi (phải ổn định 3 lần đo mới đọc, tránh đọc liên tục)
-function limitChanged(lim) {
+function limitChanged(lim, exact) {
+  if (!exact) { S.limCand = null; if (lim !== S.limShown) S.limShown = undefined; return ''; } // số ước tính thì chỉ hiện, không đọc
   if (lim === S.limShown) { S.limCand = null; return ''; }
   if (S.limCand !== lim) { S.limCand = lim; S.limCandN = 1; return ''; }
   if (++S.limCandN < 3) return '';
-  const first = S.limShown === undefined;
   S.limShown = lim; S.limCand = null;
-  return (!first && lim) ? `Tốc độ tối đa ${lim} ki lô mét một giờ` : '';
+  return lim ? `Tốc độ tối đa ${lim} ki lô mét một giờ` : '';
 }
 
 /* ============ CHẾ ĐỘ LÁI TỰ DO: báo camera + tốc độ khi không dẫn đường ============ */
@@ -1016,18 +1267,18 @@ S.free = false;
 function freeUpdate() {
   const moving = (S.speed || 0) > 2.5; // > 9 km/h
   const show = moving && !S.nav && $('sheet').hidden && (S.profile === 'car' || S.profile === 'moto');
-  if (!show) { if (S.free && (S.speed || 0) < 0.5) { S.freeStill = (S.freeStill || 0) + 1; if (S.freeStill > 60) { S.free = false; $('freeBar').hidden = true; } } return; }
+  if (!show) { if ($('sheet').hidden === false || S.nav) showCar(false); if (S.free && (S.speed || 0) < 0.5) { S.freeStill = (S.freeStill || 0) + 1; if (S.freeStill > 60) { S.free = false; $('freeBar').hidden = true; } } return; }
   S.freeStill = 0;
   if (!S.free) { S.free = true; S.limShown = undefined; $('freeBar').hidden = false; }
   const kmh = Math.round(S.speed * 3.6);
   $('fSpdV').textContent = kmh;
-  areaTick();
+  trackEdge();
+  if (needArea(S.edge)) areaTick();
   // Bản đồ chạy theo xe, trừ khi đang tìm kiếm, đang mở bảng chọn hoặc vừa kéo bản đồ (bấm ◎ để theo lại)
   if (S.follow && !$('sugg').innerHTML && $('voice').hidden && !document.querySelector('.leaflet-popup') && ['inFrom', 'inTo'].indexOf((document.activeElement || {}).id) < 0) {
     $('btnLoc').classList.add('on');
-    const z = Math.min(17, Math.max(15, map.getZoom()));
-    map.setView(isLand() ? map.unproject(map.project(S.me, z).subtract([210, 0]), z) : S.me, z, {animate: true, duration: SLOW_DEV ? .3 : .5});
-  }
+    followView(advance(S.me, S.heading, S.speed), S.heading, S.userZoom || Math.min(17, Math.max(15, map.getZoom())));
+  } else showCar(false);
   // Camera phía trước: trong 800 m, nằm gần đúng hướng xe đang chạy
   const look = S.speed > 11 ? 800 : 500;
   let best = null;
@@ -1040,13 +1291,13 @@ function freeUpdate() {
     if (c.d != null && c.d !== '' && Math.abs(((+c.d - S.heading + 540) % 360) - 180) > 70) return; // camera chụp chiều ngược
     if (!best || d < best.dist) best = Object.assign({dist: d}, c);
   });
-  const camLim = best && parseInt(best.s);
-  const lim = camLim || estLimitFor(null);
+  const L1 = limitOf(S.edge), camS = best && parseInt(best.s), camLim = camS && (!L1.exact || (camS < L1.lim && best.dist < 500)) ? camS : 0;
+  const lim = camLim || L1.lim, sure = !!camLim || L1.exact;
   $('fLim').hidden = !lim; if (lim) $('fLimV').textContent = lim;
-  $('fLim').classList.toggle('est', !camLim && !!lim);
-  const over = !!lim && kmh > lim + (camLim ? 2 : 5);
+  $('fLim').classList.toggle('est', !sure && !!lim);
+  const over = !!lim && kmh > lim + (sure ? 2 : 5);
   $('fSpd').classList.toggle('over', over);
-  let msg = limitChanged(lim);
+  let msg = limitChanged(lim, sure);
   if (best) {
     $('fCam').textContent = '📷 ' + camLabel(best) + ' · ' + fmtDist(best.dist);
     $('fCam').classList.add('warn');
@@ -1060,7 +1311,7 @@ function freeUpdate() {
   }
   // Quên các camera đã đi qua lâu (để lần sau đi lại vẫn được báo)
   Object.keys(S.spokenCam).forEach(k => { if (Date.now() - S.spokenCam[k] > 10 * 60000) delete S.spokenCam[k]; });
-  if (over && Date.now() - (S.lastOver || 0) > 30000) { S.lastOver = Date.now(); beep(); msg = `Bạn đang chạy quá tốc độ. Tối đa ${lim} ki lô mét một giờ`; }
+  if (over && sure && Date.now() - (S.lastOver || 0) > 30000) { S.lastOver = Date.now(); beep(); msg = `Bạn đang chạy quá tốc độ. Tối đa ${lim} ki lô mét một giờ`; }
   if (msg) say(msg, true);
 }
 
@@ -1208,10 +1459,10 @@ function startNav(sim) {
   beginNav(sim);
 }
 function beginNav(sim) {
-  S.nav = true; S.follow = true; S.hintIdx = 0; S.spoken = {}; S.offCount = 0; S.spokenCam = {}; S.limShown = undefined; S.areaAt = null; S.free = false; $('freeBar').hidden = true;
+  S.nav = true; S.follow = true; S.hintIdx = 0; S.spoken = {}; S.offCount = 0; S.spokenCam = {}; S.limShown = undefined; S.areaAt = null; S.nf = null; S.off = null; S.wrong = null; S.zoomNow = null; S.userZoom = null; S.fresh = true; S.free = false; $('freeBar').hidden = true;
   $('btnCam').hidden = false;
   $('top').hidden = true; $('sheet').hidden = true; $('banner').hidden = false; $('navbar').hidden = false;
-  $('btnLoc').classList.add('on');
+  setFollow(true); $('btnLevel').hidden = S.profile === 'foot' || S.profile === 'bike'; destMarker.dragging && destMarker.dragging.disable();
   map.closePopup(); drawRoutes(false);
   keepAwake();
   const r = S.routes[S.sel];
@@ -1220,7 +1471,7 @@ function beginNav(sim) {
   if (sim) startSim(); else if (S.me) navUpdate();
 }
 function stopNav(msg) {
-  S.nav = false; stopSim();
+  S.nav = false; stopSim(); showCar(false); S.userZoom = null; $('btnBack').hidden = true; $('btnLevel').hidden = true; destMarker.dragging && destMarker.dragging.enable();
   applyRot(false);
   $('top').hidden = false; $('banner').hidden = true; $('navbar').hidden = true; $('btnCam').hidden = true; $('camBadge').hidden = true;
   if (window.Android) Android.keepScreen(false);
@@ -1254,46 +1505,96 @@ function project(p, r) {
   return best;
 }
 
+// Bước không cần người lái làm gì (đổi tên đường, đi thẳng, ra khỏi vòng xuyến đã báo trước): không đếm mét, không đọc
+function quietStep(st) {
+  const t = st.maneuver.type, m = st.maneuver.modifier || 'straight';
+  return t === 'new name' || t === 'notification' || t === 'depart' || t.indexOf('exit r') === 0 || (m === 'straight' && (t === 'continue' || t === 'turn'));
+}
+function pointAt(r, along) {
+  let lo = 0, hi = r.cum.length - 2;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (r.cum[m] <= along) lo = m; else hi = m - 1; }
+  const seg = r.cum[lo+1] - r.cum[lo], t = seg ? Math.max(0, Math.min(1, (along - r.cum[lo]) / seg)) : 0, a = r.coords[lo], b = r.coords[lo+1];
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+}
+function routeBearing(r, along) { // hướng của tuyến, lấy trên đoạn dài để không giật ở khúc gãy nhỏ
+  const a = pointAt(r, Math.max(0, along - 8)), b = pointAt(r, Math.min(r.total, along + Math.max(14, (S.speed || 0) * 1.2)));
+  return hav(a, b) > 3 ? bearing(a, b) : S.heading;
+}
+// Quãng đường đã đi: trộn dự đoán theo tốc độ với GPS, nên số mét giảm đều, không nhảy tới lui
+function trackAlong(pr, r) {
+  const now = Date.now(), F = S.nf;
+  if (S.sim || !F || F.r !== r || now - F.t > 5000) { S.nf = {r, along: pr.along, t: now, bad: 0}; return pr.along; }
+  const dt = (now - F.t) / 1000, v = S.speed || 0, pred = F.along + v * dt, err = pr.along - pred;
+  let a;
+  if (Math.abs(err) > 60 + v * 2) { // lệch hẳn: chờ 3 lần liền mới tin là đúng
+    a = ++F.bad >= 3 ? pr.along : pred;
+    if (F.bad >= 3) F.bad = 0;
+  } else {
+    F.bad = 0;
+    a = v < .7 ? F.along : pred + err * (Math.abs(err) > 25 ? .5 : .3);
+    if (a < F.along && err > -40) a = F.along;
+  }
+  F.along = Math.max(0, Math.min(r.total, a)); F.t = now;
+  return F.along;
+}
 function navUpdate() {
   const r = S.routes[S.sel];
   if (!r || !S.me) return;
-  const pr = project(S.me, r);
+  const pr = project(S.me, r), now = Date.now();
   S.hintIdx = pr.i;
-
-  // Lệch tuyến -> tìm đường lại
-  if (!S.sim && pr.d > OFF_ROUTE_M[S.profile] && S.acc < 60) {
-    S.offCount++;
-    if (S.offCount >= ((S.speed || 0) > 8 ? 2 : 3) && Date.now() - S.lastReroute > 8000) {
-      S.lastReroute = Date.now(); S.offCount = 0;
-      // Đang đi trên một tuyến thay thế khác -> chuyển luôn sang tuyến đó
-      const alt = S.routes.findIndex((rr, idx) => idx !== S.sel && projFull(S.me, rr).d < 25);
+  const off = pr.d > Math.max(OFF_ROUTE_M[S.profile], Math.min(80, S.acc * 1.5));
+  // Chỉ coi là đi sai khi lệch liên tục ít nhất 3 giây VÀ đã chạy thêm 25 m, để GPS nhiễu không làm đổi tuyến
+  if (!S.sim && off && S.acc < 60) {
+    if (!S.off) S.off = {t: now, ll: S.me, n: 0};
+    S.off.n++;
+    if (S.off.n >= 3 && now - S.off.t >= 3000 && hav(S.off.ll, S.me) > 25 && now - S.lastReroute > 12000) {
+      S.lastReroute = now; S.off = null;
+      const alt = S.routes.findIndex((rr, idx) => idx !== S.sel && projFull(S.me, rr).d < 20 && Math.abs(angDiff(routeBearing(rr, projFull(S.me, rr).along), S.heading)) < 45);
       if (alt >= 0) {
-        S.sel = alt; S.hintIdx = 0; S.spoken = {}; drawRoutes(false);
-        say('Đã chuyển sang tuyến khác. ' + fmtDur(S.routes[alt].duration) + ' nữa đến nơi.');
-        toast('↪ Đã chuyển sang tuyến khác');
+        S.sel = alt; S.hintIdx = 0; S.nf = null; S.spoken = {}; drawRoutes(false); loadSpeeds(S.routes[alt], 0);
+        const left = S.routes[alt].duration * (1 - projFull(S.me, S.routes[alt]).along / S.routes[alt].total);
+        say('Đã chuyển sang tuyến khác. ' + fmtDur(left) + ' nữa đến nơi.'); toast('↪ Đã chuyển sang tuyến khác');
         return;
       }
-      say('Bạn đã đi lệch tuyến. Đang tìm đường mới.');
-      toast('Đang tìm đường mới...');
-      S.origin = null;
-      route(true);
+      say('Đang tìm đường mới.'); toast('Đang tìm đường mới...');
+      S.origin = null; route(true);
       return;
     }
-  } else S.offCount = 0;
+  } else if (!off) S.off = null;
 
-  // Bước hiện tại
+  const along = off ? (S.nf && S.nf.r === r ? S.nf.along : pr.along) : trackAlong(pr, r);
+  const rb = routeBearing(r, along);
+  // Đi ngược chiều tuyến (vừa quay đầu, hoặc tuyến vẽ nhầm chiều)
+  if (!S.sim && !off && (S.speed || 0) > 3 && Math.abs(angDiff(rb, S.heading)) > 120) {
+    if (!S.wrong) S.wrong = {t: now, ll: S.me};
+    if (now - S.wrong.t > 5000 && hav(S.wrong.ll, S.me) > 40 && now - S.lastReroute > 12000) {
+      S.lastReroute = now; S.wrong = null; S.origin = null; say('Đang tìm đường mới.'); route(true); return;
+    }
+  } else S.wrong = null;
+
+  // Tốc độ của đoạn đang chạy; tải tiếp đoạn sau khi gần hết
+  let ci = pr.i; while (ci > 0 && r.cum[ci] > along) ci--; while (ci < r.cum.length - 2 && r.cum[ci+1] <= along) ci++;
+  if (r.sgTo < r.coords.length - 1 && r.cum[r.sgTo] < along + 4000 && now > (r.sgRetry || 0)) loadSpeeds(r, Math.max(r.sgTo, ci));
+  const edge = S.navEdge = off ? S.edge : (r.sg[ci] || null);
+  if (!S.sim) trackEdge(ms => { if (S.nav && S.routes[S.sel] === r) checkLevel(ms, r, Math.min(ci, r.coords.length - 2)); });
+
+  // Bước hiện tại và chỗ rẽ thật sự kế tiếp
   let k = 0;
-  while (k + 1 < r.steps.length && r.steps[k+1].at <= pr.along + 3) k++;
-  const next = r.steps[Math.min(k + 1, r.steps.length - 1)];
-  const dNext = Math.max(0, next.at - pr.along);
-  const remain = Math.max(0, r.total - pr.along);
-  const remainT = r.duration * (remain / r.total);
+  while (k + 1 < r.steps.length && r.steps[k+1].at <= along + 3) k++;
+  let ni = Math.min(k + 1, r.steps.length - 1);
+  while (ni < r.steps.length - 1 && quietStep(r.steps[ni])) ni++;
+  let ai = ni + 1; while (ai < r.steps.length - 1 && quietStep(r.steps[ai])) ai++;
+  const next = r.steps[ni], after = r.steps[ai];
+  const dNext = Math.max(0, next.at - along);
+  const remain = Math.max(0, r.total - along);
+  const segEnd = k + 1 < r.steps.length ? r.steps[k+1].at : r.total, segLen = segEnd - r.steps[k].at;
+  let remainT = segLen > 1 ? (r.steps[k].duration || 0) * Math.max(0, Math.min(1, (segEnd - along) / segLen)) : 0;
+  for (let q = k + 1; q < r.steps.length; q++) remainT += r.steps[q].duration || 0;
 
   // Giao diện
   $('bIcon').textContent = next.icon;
-  $('bDist').textContent = fmtDist(dNext);
+  $('bDist').textContent = fmtNav(dNext);
   $('bText').textContent = next.text;
-  const after = r.steps[k + 2];
   if (after && after.at - next.at < 150) { $('bThen').style.display = 'block'; $('bThen').textContent = `Sau đó ${after.icon} ${after.text}`; }
   else $('bThen').style.display = 'none';
   $('nTime').textContent = fmtDur(remainT);
@@ -1302,17 +1603,17 @@ function navUpdate() {
   $('spdV').textContent = kmh;
 
   // Biển giới hạn tốc độ + cảnh báo quá tốc độ
-  const camNear = r.cams.find(c => Math.abs(c.along - pr.along) < 300 && parseInt(c.s));
-  const exact = r.maxspeed[pr.i] || (camNear ? parseInt(camNear.s) : null);
-  const lim = exact || estLimit(r, pr.i, r.steps[k]);
+  const camNear = r.cams.find(c => Math.abs(c.along - along) < 300 && parseInt(c.s));
+  const L1 = limitOf(edge), exact = L1.exact || !!camNear;
+  const camS = camNear ? parseInt(camNear.s) : 0, lim = camS ? (L1.exact ? Math.min(L1.lim, camS) : camS) : L1.lim; // gần camera: lấy số thấp hơn cho an toàn
   $('lim').hidden = !lim; if (lim) $('limV').textContent = lim;
   $('lim').classList.toggle('est', !exact && !!lim);
   const over = !!lim && kmh > lim + (exact ? 2 : 5);
-  if (!isExpressway(r.steps[k])) areaTick(); // cao tốc không cần hỏi khu dân cư
+  if (needArea(edge)) areaTick(); // chỉ hỏi khu dân cư khi bản đồ không ghi tốc độ
   $('spd').classList.toggle('over', over);
   let limMsg = '';
-  limMsg = limitChanged(lim);
-  if (over && Date.now() - (S.lastOver || 0) > 30000) { S.lastOver = Date.now(); beep(); limMsg = `Bạn đang chạy quá tốc độ. Tối đa ${lim} ki lô mét một giờ`; }
+  limMsg = limitChanged(lim, exact);
+  if (over && exact && Date.now() - (S.lastOver || 0) > 30000) { S.lastOver = Date.now(); beep(); limMsg = `Bạn đang chạy quá tốc độ. Tối đa ${lim} ki lô mét một giờ`; }
 
   // Chỉ dẫn làn đường
   const ln = next.intersections && next.intersections[0] && next.intersections[0].lanes;
@@ -1324,9 +1625,9 @@ function navUpdate() {
   // Camera phía trước
   let camMsg = '';
   const look = (S.speed || 0) > 11 ? 800 : 500;
-  const cam = r.cams.find(c => c.along - pr.along > -15);
-  if (cam && cam.along - pr.along <= look) {
-    const ahead = Math.max(0, cam.along - pr.along);
+  const cam = r.cams.find(c => c.along - along > -15);
+  if (cam && cam.along - along <= look) {
+    const ahead = Math.max(0, cam.along - along);
     $('camBadge').hidden = false; $('camBadge').textContent = '📷 ' + camLabel(cam) + ' · ' + fmtDist(ahead) + (cam.s ? ' · tối đa ' + cam.s : '');
     const key = cam.lat.toFixed(5) + ',' + cam.lng.toFixed(5);
     if (!S.spokenCam[key] && ahead > 15) { S.spokenCam[key] = Date.now(); beep(); const cl = cam.k === 'speed' ? 'camera bắn tốc độ' : 'camera giao thông', cs = parseInt(cam.s) || lim; camMsg = `Phía trước ${speakDist(ahead)} có ${cl}` + (cs ? `, tốc độ tối đa ${cs} ki lô mét một giờ` : ''); }
@@ -1337,38 +1638,36 @@ function navUpdate() {
   const fast = (S.speed || 0) > 11; // > ~40 km/h
   const far = fast ? 800 : (S.profile === 'foot' ? 120 : 400);
   const near = fast ? 250 : (S.profile === 'foot' ? 40 : 120);
-  const now = fast ? 60 : (S.profile === 'foot' ? 12 : 30);
+  const close = fast ? 60 : (S.profile === 'foot' ? 12 : 30);
   if (next.maneuver.type === 'arrive') {
     if (dNext <= far && dNext > near && !sp.far) { sp.far = 1; say(`Sau ${speakDist(dNext)}, bạn sẽ đến nơi`); }
     if (remain < (S.profile === 'foot' ? 15 : 25)) { say(next.text); stopNav('🏁 Bạn đã đến nơi!'); return; }
   } else {
-    // Bước chỉ đổi tên đường / đi thẳng tiếp: không cần đọc (giống Google Maps)
-    const quiet = ['new name', 'notification'].indexOf(next.maneuver.type) >= 0 || (next.maneuver.type === 'continue' && (next.maneuver.modifier || 'straight') === 'straight');
     const low = t => t.charAt(0).toLowerCase() + t.slice(1);
-    const thenTxt = after && after.at - next.at < 150 && ['new name', 'notification'].indexOf(after.maneuver.type) < 0 ? '. Sau đó ' + low(after.text) : '';
-    if (quiet) { /* chỉ hiện trên màn hình */ }
-    else if (dNext <= far && dNext > near * 1.5 && !sp.far) { sp.far = 1; say(`Sau ${speakDist(dNext)}, ${low(next.text)}`); }
-    else if (dNext <= near && dNext > now && !sp.near) { sp.near = 1; sp.far = 1; say(`Sau ${speakDist(dNext)}, ${low(next.text)}${thenTxt}`); }
-    else if (dNext <= now && !sp.now) { sp.now = sp.near = sp.far = 1; say(next.text); }
+    const thenTxt = after && after.at - next.at < 150 ? '. Sau đó ' + low(after.text) : '';
+    if (dNext <= far && dNext > near * 1.5 && !sp.far) { sp.far = 1; say(`Sau ${speakDist(dNext)}, ${low(next.text)}`); }
+    else if (dNext <= near && dNext > close && !sp.near) { sp.near = 1; sp.far = 1; say(`Sau ${speakDist(dNext)}, ${low(next.text)}${thenTxt}`); }
+    else if (dNext <= close && !sp.now) { sp.now = sp.near = sp.far = 1; say(next.text); }
   }
   if (camMsg) say(camMsg, true);
   if (limMsg) say(limMsg, true);
 
-  // Bám theo người dùng
+  // Màn hình bám theo xe: trên tuyến thì đặt xe đúng lên đường và xoay theo hướng đường, nên không lắc theo nhiễu GPS
+  const v = S.speed || 0, lead = S.sim ? 0 : v; // vẽ trước 1 giây vì bản đồ trượt mất 1 giây
+  const ll = off ? advance(S.me, S.heading, lead) : pointAt(r, along + lead), hd = off ? S.heading : routeBearing(r, along + lead);
+  if (meMarker) { meMarker.setLatLng(off ? S.me : pointAt(r, along)); const sv = meMarker.getElement() && meMarker.getElement().querySelector('svg'); if (sv) sv.style.transform = `rotate(${hd}deg)`; }
   if (S.follow) {
-    const want = dNext < 200 && !SLOW_DEV ? 18 : ((S.speed || 0) > 15 ? 15 : fast ? 16 : 17);
-    if (S.zoomNow == null) S.zoomNow = want;
-    if (want !== S.zoomNow) { S.zoomCand === want ? S.zoomCandN++ : (S.zoomCand = want, S.zoomCandN = 1); if (S.zoomCandN >= 4) { S.zoomNow = want; S.zoomCand = null; } }
-    else S.zoomCand = null;
-    prefetchAhead(r, pr.i, pr.along, S.zoomNow);
-    const z = S.zoomNow, anim = {animate: true, duration: SLOW_DEV ? .3 : .5};
-    if (S.headUp) { applyRot(true); map.setView(S.me, z, anim); return; }
-    applyRot(false);
-    const size = map.getSize();
-    const pt = map.project(S.me, z).subtract(isLand() ? [210, size.y * 0.15] : [0, size.y * 0.18]);
-    map.setView(map.unproject(pt, z), z, anim);
+    const want = dNext < 250 ? 17 : v > (S.zoomNow === 15 ? 17 : 20) ? 15 : v > (S.zoomNow <= 16 ? 10 : 12.5) ? 16 : 17;
+    if (S.zoomNow == null) { S.zoomNow = want; S.zoomT = now; }
+    if (want === S.zoomNow) S.zoomCand = null;
+    else if (S.zoomCand !== want) { S.zoomCand = want; S.zoomCandN = 1; }
+    else if (++S.zoomCandN >= 4 && now - S.zoomT > 8000) { S.zoomNow = want; S.zoomCand = null; S.zoomT = now; }
+    const z = S.userZoom || S.zoomNow;
+    prefetchAhead(r, ci, along, z);
+    followView(ll, hd, z);
   }
 }
+function fmtNav(m) { return m >= 1000 || m < 100 ? fmtDist(m) : m < 300 ? Math.round(m / 10) * 10 + ' m' : Math.round(m / 50) * 50 >= 1000 ? '1,0 km' : Math.round(m / 50) * 50 + ' m'; }
 
 /* ============ MÔ PHỎNG ============ */
 function startSim() {
@@ -1388,6 +1687,7 @@ function startSim() {
   toast('Chế độ mô phỏng (tốc độ x3)');
 }
 window.onBack = () => {
+  if (!$('pick').hidden) { $('pick').hidden = true; return true; }
   if (S.nav) { stopSpeak(); stopNav(); return true; }
   if (map._popup && map.hasLayer(map._popup)) { map.closePopup(); return true; }
   if ($('sugg').innerHTML) { $('sugg').innerHTML = ''; document.activeElement && document.activeElement.blur(); return true; }
@@ -1399,6 +1699,8 @@ const DIAG_URLS = [
   ['Bản đồ', 'https://tile.openstreetmap.org/10/814/450.png'],
   ['Ảnh vệ tinh', 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/10/450/814'],
   ['Tìm địa điểm', NOMINATIM + 'search?format=jsonv2&limit=1&q=Ninh%20Binh'],
+  ['Tốc độ giới hạn', VALHALLA + 'locate?json=' + encodeURIComponent('{"locations":[{"lat":20.25,"lon":105.97}],"costing":"auto"}')],
+  ['Địa chỉ số nhà', ESRI_GEO + '&singleLine=Ninh%20Binh'],
   ['Tìm đường', ROUTERS.car[0] + '105.97,20.25;105.90,20.25?overview=false'],
   ['Camera (Overpass)', 'https://overpass-api.de/api/interpreter?data=' + encodeURIComponent('[out:json];node(1);out;')]
 ];
