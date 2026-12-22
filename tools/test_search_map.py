@@ -102,6 +102,29 @@ async def main():
         if SHOT: await pg.screenshot(path=SHOT + '/chay.png')
         await pg.evaluate("document.getElementById('btnLayer').click()"); await pg.wait_for_timeout(4000)
         check('Chuyển vệ tinh trong lúc chạy', await pg.evaluate("map.hasLayer(underSat) && !map.hasLayer(underStreet) && !map.hasLayer(baseStreet)"))
+        await pg.evaluate("document.getElementById('btnLayer').click(); stopNav(); document.getElementById('clr').click()"); tiles['delay'] = .05
+        # lái tự do: bản đồ phải chạy theo xe
+        await pg.evaluate("S.follow = true; document.activeElement && document.activeElement.blur(); document.getElementById('sugg').innerHTML=''; S.sim = 1")
+        off = []
+        for i in range(12):
+            await pg.evaluate(f"onPos({{coords:{{latitude:21.3, longitude:{105.60 + i * step * 3}, accuracy:5, speed:25, heading:90}}}})"); await pg.wait_for_timeout(500)
+            off.append(await pg.evaluate("(() => { const p = map.latLngToContainerPoint(S.me); return p.x > 415 && p.x < innerWidth && p.y > 0 && p.y < innerHeight; })()"))
+        check('Lái tự do: xe luôn nằm trong vùng nhìn thấy', all(off[1:]), off)
+        if SHOT: await pg.screenshot(path=SHOT + '/lai_tu_do.png')
+        # đường đôi có quay đầu: GPS lệch sang chiều kia không được nhảy tuyến
+        r = await pg.evaluate('''(() => { const c = [], m = 1/111320; for (let i=0;i<=40;i++) c.push([21.3, 105.6 + i*50*m]); for (let i=40;i>=0;i--) c.push([21.3 + 18*m, 105.6 + i*50*m]);
+          const cum=[0]; for (let i=1;i<c.length;i++) cum.push(cum[i-1]+hav(c[i-1],c[i])); const r={coords:c,cum}; S.hintIdx=0; const out=[];
+          for (let k=0;k<=38;k++) { const p = project([21.3 + 11*m, 105.6 + k*50*m], r); S.hintIdx = p.i; out.push(Math.round(p.along)); } return out; })()''')
+        check('Đường đôi: không nhảy sang chiều bên kia', all(y - x < 120 for x, y in zip(r, r[1:])) and r[-1] < 1950, r[-6:])
+        n = await pg.evaluate("(() => { let n = 0; const A = window.AudioContext; window.AudioContext = function () { n++; return new A(); }; S.audio = null; for (let i = 0; i < 12; i++) beep(); window.AudioContext = A; return n; })()")
+        check('Tiếng tít dùng chung một bộ phát', n == 1, n)
+        # kéo tay khi bản đồ đang xoay 90 độ
+        await pg.evaluate("S.heading = 90; S.nav = true; applyRot(true)"); await pg.wait_for_timeout(1200)
+        q0 = await pg.evaluate("(() => { const m = meMarker.getElement().getBoundingClientRect(); return [m.left, m.top]; })()")
+        await pg.mouse.move(700, 200); await pg.mouse.down(); await pg.mouse.move(760, 200, steps=6); await pg.wait_for_timeout(300)
+        q1 = await pg.evaluate("(() => { const m = meMarker.getElement().getBoundingClientRect(); return [m.left, m.top]; })()"); await pg.mouse.up()
+        check('Kéo tay khi bản đồ xoay: đi đúng hướng ngón tay', q1[0] - q0[0] > 40 and abs(q1[1] - q0[1]) < 6, [round(q1[0] - q0[0]), round(q1[1] - q0[1])])
+        await pg.evaluate("S.nav = false; applyRot(false)")
         check('Không có lỗi JavaScript', not errs, errs); await b.close()
     print('TONG KET:', sum(results), '/', len(results)); sys.exit(0 if all(results) else 1)
 asyncio.run(main())

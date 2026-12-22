@@ -358,7 +358,13 @@ let meMarker = null, accCircle = null;
 const destMarker = L.marker([0,0], {icon: L.divIcon({className: 'pin', html: '📍', iconSize: [30,30], iconAnchor: [15,28]})});
 const originMarker = L.marker([0,0], {icon: L.divIcon({className: 'pin', html: '🟢', iconSize: [30,30], iconAnchor: [15,15]})});
 
-map.on('dragstart', () => { if (S.nav) { S.follow = false; $('btnLoc').classList.remove('on'); } });
+map.on('dragstart', () => { S.follow = false; $('btnLoc').classList.remove('on'); });
+// Khung bản đồ đang xoay: đổi hướng kéo tay cho khớp với màn hình
+map.dragging._draggable.on('predrag', function () {
+  if (!S.rotOn) return;
+  const a = toRad(S.rot), d = this._newPos.subtract(this._startPos);
+  this._newPos = this._startPos.add([d.x * Math.cos(a) - d.y * Math.sin(a), d.x * Math.sin(a) + d.y * Math.cos(a)]);
+});
 
 /* ============ GPS ============ */
 function onPos(p) {
@@ -985,6 +991,12 @@ function freeUpdate() {
   const kmh = Math.round(S.speed * 3.6);
   $('fSpdV').textContent = kmh;
   areaTick();
+  // Bản đồ chạy theo xe, trừ khi đang tìm kiếm, đang mở bảng chọn hoặc vừa kéo bản đồ (bấm ◎ để theo lại)
+  if (S.follow && !$('sugg').innerHTML && $('voice').hidden && !document.querySelector('.leaflet-popup') && ['inFrom', 'inTo'].indexOf((document.activeElement || {}).id) < 0) {
+    $('btnLoc').classList.add('on');
+    const z = Math.min(17, Math.max(15, map.getZoom()));
+    map.setView(isLand() ? map.unproject(map.project(S.me, z).subtract([210, 0]), z) : S.me, z, {animate: true, duration: SLOW_DEV ? .3 : .5});
+  }
   // Camera phía trước: trong 800 m, nằm gần đúng hướng xe đang chạy
   const look = S.speed > 11 ? 800 : 500;
   let best = null;
@@ -1035,9 +1047,10 @@ function allCams() {
 }
 function camLabel(c) { return c.k === 'speed' ? 'Camera bắn tốc độ' : 'Camera giao thông'; }
 // Chỉ vẽ camera trong vùng đang xem (tối đa 300) để máy yếu không bị chậm
+let camBox = null;
 function drawCams() {
   camLayer.clearLayers();
-  const b = map.getBounds().pad(0.3);
+  const b = camBox = map.getBounds().pad(0.6);
   allCams().filter(c => c.user !== undefined || b.contains([c.lat, c.lng])).slice(0, 300).forEach(c => {
     const m = L.marker([c.lat, c.lng], {icon: camIcon});
     m.bindPopup(c.user !== undefined
@@ -1046,7 +1059,7 @@ function drawCams() {
     camLayer.addLayer(m);
   });
 }
-let camDrawT; map.on('moveend', () => { clearTimeout(camDrawT); camDrawT = setTimeout(drawCams, 400); });
+let camDrawT; map.on('moveend', () => { clearTimeout(camDrawT); camDrawT = setTimeout(() => { if (!camBox || !camBox.contains(map.getBounds())) drawCams(); }, 400); });
 function projFull(p, r) {
   const c = r.coords, kx = Math.cos(toRad(p[0])) * 111320, ky = 110540;
   let best = {d: Infinity, along: 0};
@@ -1112,7 +1125,9 @@ $('btnCam').onclick = () => { if (S.me) addCam(S.me[0], S.me[1]); };
 function beep() {
   try {
     const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
-    const ctx = new A(), o = ctx.createOscillator(), g = ctx.createGain();
+    const ctx = S.audio || (S.audio = new A()); // trình duyệt chỉ cho mở vài bộ phát: dùng chung một bộ
+    if (ctx.state === 'suspended') ctx.resume();
+    const o = ctx.createOscillator(), g = ctx.createGain();
     o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
     g.gain.setValueAtTime(.25, ctx.currentTime); g.gain.exponentialRampToValueAtTime(.001, ctx.currentTime + .5);
     o.start(); o.stop(ctx.currentTime + .5);
@@ -1188,16 +1203,22 @@ $('btnExit').onclick = () => { stopSpeak(); stopNav(); };
 
 function project(p, r) {
   const c = r.coords, kx = Math.cos(toRad(p[0])) * 111320, ky = 110540;
-  let best = {d: Infinity, i: 0, along: 0};
+  let best = {d: Infinity, i: 0, along: 0}, bestCost = Infinity;
+  // xe đang chạy: đoạn đường ngược hướng xe bị cộng thêm 25 m khi so sánh (phân biệt hai chiều của đường đôi)
+  const mv = (S.speed || 0) > 2.5, hx = Math.sin(toRad(S.heading)), hy = Math.cos(toRad(S.heading));
   const lo = Math.max(0, S.hintIdx - 30);
+  // Đường đôi / chỗ quay đầu: hai chiều nằm sát nhau. Nếu vẫn bám được đoạn ngay phía trước thì không nhảy sang đoạn xa hơn
+  const winEnd = r.cum[Math.min(S.hintIdx, c.length - 1)] + 400;
   for (let i = lo; i < c.length - 1; i++) {
+    if (r.cum[i] > winEnd && bestCost <= 30) break;
     const ax = (c[i][1] - p[1]) * kx, ay = (c[i][0] - p[0]) * ky;
     const bx = (c[i+1][1] - p[1]) * kx, by = (c[i+1][0] - p[0]) * ky;
     const dx = bx - ax, dy = by - ay, L2 = dx*dx + dy*dy;
     let t = L2 ? -(ax*dx + ay*dy) / L2 : 0; t = Math.max(0, Math.min(1, t));
     const x = ax + t*dx, y = ay + t*dy, d = Math.sqrt(x*x + y*y);
-    if (d < best.d) best = {d, i, along: r.cum[i] + t * (r.cum[i+1] - r.cum[i])};
-    if (best.d < 15 && i - best.i > 200) break; // đã tìm thấy đoạn gần, dừng sớm
+    const cost = d + (mv && dx * hx + dy * hy < 0 ? 25 : 0);
+    if (cost < bestCost) bestCost = cost, best = {d, i, along: r.cum[i] + t * (r.cum[i+1] - r.cum[i])};
+    if (bestCost < 15 && i - best.i > 200) break; // đã tìm thấy đoạn gần, dừng sớm
   }
   return best;
 }
@@ -1256,7 +1277,7 @@ function navUpdate() {
   $('lim').hidden = !lim; if (lim) $('limV').textContent = lim;
   $('lim').classList.toggle('est', !exact && !!lim);
   const over = !!lim && kmh > lim + (exact ? 2 : 5);
-  areaTick();
+  if (!isExpressway(r.steps[k])) areaTick(); // cao tốc không cần hỏi khu dân cư
   $('spd').classList.toggle('over', over);
   let limMsg = '';
   limMsg = limitChanged(lim);
