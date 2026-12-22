@@ -249,6 +249,7 @@ const store = {
 /* ============ BẢN ĐỒ ============ */
 const map = L.map('map', {zoomControl: false, attributionControl: true}).setView([20.25, 105.97], 13);
 const SLOW_DEV = (() => { const m = navigator.userAgent.match(/Chrome\/(\d+)/); return !!m && +m[1] < 70; })();
+if (SLOW_DEV) map._fadeAnimated = false; // máy yếu: bỏ hiệu ứng mờ dần, ảnh tải xong hiện ngay
 // updateWhenIdle:false: tải ảnh ngay cả khi bản đồ đang trượt theo xe (mặc định chỉ tải khi đứng yên -> rất chậm lúc dẫn đường)
 const baseStreet = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 21, maxNativeZoom: 19, updateWhenIdle: false, keepBuffer: SLOW_DEV ? 3 : 4, attribution: '© OpenStreetMap, Esri'});
 // Ô ảnh OSM lỗi/chậm -> lấy từ máy chủ dự phòng Esri (cùng cách đánh số ô)
@@ -258,6 +259,20 @@ baseStreet.on('tileerror', ev => {
   t.dataset.fb = '1';
   t.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${c.z}/${c.y}/${c.x}`;
 });
+// Ô ảnh chờ quá 7 giây cũng chuyển sang máy chủ dự phòng, không để trống mãi
+baseStreet.on('tileloadstart', ev => {
+  const t = ev.tile, c = ev.coords;
+  setTimeout(() => {
+    if (t.complete || t.dataset.fb || !t.parentNode) return;
+    t.dataset.fb = '1';
+    t.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${c.z}/${c.y}/${c.x}`;
+  }, 7000);
+});
+// Lớp nền thô (mức 13) nằm dưới: chỉ vài ô phủ kín màn hình, nên lúc chạy nhanh vẫn thấy đường trong khi chờ ảnh nét
+const UNDER_Z = 13, UNDER_OPT = {minZoom: UNDER_Z + 1, maxZoom: 21, maxNativeZoom: UNDER_Z, zIndex: 0, updateWhenIdle: false, keepBuffer: 1};
+const ESRI_SAT = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+const underStreet = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', UNDER_OPT);
+const underSat = L.tileLayer(ESRI_SAT, UNDER_OPT);
 // Vệ tinh nét cao: ảnh Esri Clarity (ít nén, sắc nét hơn), tải ảnh độ phân giải cao cho màn hình điện thoại (retina),
 // phóng to tới mức 21; dự phòng sang Esri World Imagery nếu ô ảnh Clarity lỗi.
 // Máy cũ/yếu (WebView dưới Chrome 70, ví dụ màn ô tô Android 6): tải ít ô ảnh hơn cho nhanh
@@ -317,13 +332,13 @@ const baseSat = L.layerGroup([
   OLD_WV ? null : L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', Object.assign({opacity: .75}, REF_OPT)),
   L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', REF_OPT)
 ].filter(Boolean));
-baseStreet.addTo(map);
+underStreet.addTo(map); baseStreet.addTo(map);
 let sat = false;
 $('btnLayer').onclick = () => {
   sat = !sat;
   document.body.classList.toggle('sat', sat);
-  if (sat) { map.removeLayer(streetLayer()); baseSat.addTo(map); $('btnLayer').textContent = '🗺'; }
-  else { map.removeLayer(baseSat); streetLayer().addTo(map); $('btnLayer').textContent = '🌐'; }
+  if (sat) { map.removeLayer(streetLayer()); map.removeLayer(underStreet); underSat.addTo(map); baseSat.addTo(map); $('btnLayer').textContent = '🗺'; }
+  else { map.removeLayer(baseSat); map.removeLayer(underSat); underStreet.addTo(map); streetLayer().addTo(map); $('btnLayer').textContent = '🌐'; }
 };
 // Bản đồ tối ban đêm (18h–6h) như Google Maps, đỡ chói mắt khi lái xe: làm tối bản đồ thường bằng bộ lọc màu
 let night = false;
@@ -380,20 +395,114 @@ $('btnLoc').onclick = () => {
 };
 
 /* ============ TÌM KIẾM ============ */
-let searchT, searchCtrl;
+let searchT, searchCtrl, searchSeq = 0;
 function parseCoord(q) {
   const m = q.trim().match(/^(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)$/);
   return m ? {lat: +m[1], lng: +m[2], name: `${m[1]}, ${m[2]}`} : null;
 }
+/* Tìm địa điểm: hỏi 2 nguồn, rồi TỰ CHẤM ĐIỂM từng kết quả theo tên + tỉnh, loại kết quả không liên quan. */
+const fold = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+// Nhóm tỉnh theo sắp xếp 7/2025 (tên mới đứng đầu, sau là các tỉnh cũ đã nhập vào): bản đồ có thể ghi tên cũ hoặc mới
+const PROV = ['Hà Nội', 'Huế|Thừa Thiên Huế', 'Lai Châu', 'Điện Biên', 'Sơn La', 'Lạng Sơn', 'Quảng Ninh', 'Thanh Hóa', 'Nghệ An', 'Hà Tĩnh', 'Cao Bằng',
+  'Tuyên Quang|Hà Giang', 'Lào Cai|Yên Bái', 'Thái Nguyên|Bắc Kạn', 'Phú Thọ|Vĩnh Phúc|Hòa Bình', 'Bắc Ninh|Bắc Giang', 'Hưng Yên|Thái Bình', 'Hải Phòng|Hải Dương',
+  'Ninh Bình|Nam Định|Hà Nam', 'Quảng Trị|Quảng Bình', 'Đà Nẵng|Quảng Nam', 'Quảng Ngãi|Kon Tum', 'Gia Lai|Bình Định', 'Khánh Hòa|Ninh Thuận', 'Lâm Đồng|Đắk Nông|Bình Thuận',
+  'Đắk Lắk|Phú Yên', 'Hồ Chí Minh|Sài Gòn|Bình Dương|Bà Rịa Vũng Tàu|Vũng Tàu', 'Đồng Nai|Bình Phước', 'Tây Ninh|Long An', 'Cần Thơ|Sóc Trăng|Hậu Giang', 'Vĩnh Long|Bến Tre|Trà Vinh',
+  'Đồng Tháp|Tiền Giang', 'Cà Mau|Bạc Liêu', 'An Giang|Kiên Giang'].map(g => g.split('|').map(fold));
+const PLACE_TYPES = ['cho', 'truong', 'truong tieu hoc', 'truong mam non', 'truong trung hoc', 'truong thcs', 'truong thpt', 'benh vien', 'tram y te', 'cay xang', 'nha tho', 'chua', 'den', 'dinh',
+  'sieu thi', 'khach san', 'nha nghi', 'nha hang', 'quan', 'cong ty', 'ga', 'ben xe', 'san bay', 'cau', 'ho', 'nui', 'cong vien', 'ubnd', 'uy ban nhan dan', 'buu dien', 'khu cong nghiep', 'khu du lich', 'nghia trang'];
+const ADMIN = ['xa', 'phuong', 'thi tran', 'thi xa', 'thanh pho', 'tp', 'huyen', 'tinh', 'thon', 'xom', 'duong', 'pho', 'so'];
+const has = (text, phrase) => (' ' + text + ' ').indexOf(' ' + phrase + ' ') >= 0;
+// "chợ Phú Lộc Phù Ninh Việt Trì Phú Thọ" -> loại: chợ, tên: phú lộc phù ninh việt trì, tỉnh: phú thọ
+function parseQuery(q) {
+  let w = q.replace(/[,.;]+/g, ' ').trim().split(/\s+/).filter(x => fold(x));
+  const ends = p => w.length > p.split(' ').length && fold(w.slice(-p.split(' ').length).join(' ')) === p;
+  if (ends('viet nam')) w = w.slice(0, -2);
+  let group = null, prov = '';
+  PROV.forEach(g => g.forEach(p => { if (ends(p) && p.length > fold(prov).length) { group = g; prov = w.slice(-p.split(' ').length).join(' '); } }));
+  if (group) w = w.slice(0, -prov.split(' ').length);
+  while (w.length > 1 && ['tinh', 'tp'].indexOf(fold(w[w.length - 1])) >= 0) w.pop();
+  while (w.length > 2 && (/^\d+[a-z]?([\/-]\d+)*$/i.test(w[0]) || ['so', 'ngo', 'ngach', 'hem'].indexOf(fold(w[0])) >= 0)) w.shift(); // bỏ số nhà, bản đồ ít khi có
+  let type = '';
+  PLACE_TYPES.forEach(t => { const n = t.split(' ').length; if (w.length > n && fold(w.slice(0, n).join(' ')) === t && t.length > type.length) type = t; });
+  const tn = type ? type.split(' ').length : 0;
+  const core = w.slice(tn).filter((x, i, a) => a.length < 3 || ADMIN.indexOf(fold(x)) < 0); // bỏ chữ xã, huyện, đường...
+  return {typeW: w.slice(0, tn).join(' '), type, core, coreF: core.map(fold), group, prov};
+}
+function scoreItem(it, P) {
+  const nameF = fold(it.name), addrF = fold(it.name + ' ' + it.full), n = P.coreF.length;
+  // cụm từ liền nhau dài nhất của phần tên có trong tên kết quả, ưu tiên cụm đầu
+  let run = 0, at = 0;
+  for (let i = 0; i < n; i++) for (let j = n; j > i + run; j--) if (has(nameF, P.coreF.slice(i, j).join(' '))) { run = j - i; at = i; break; }
+  const need = Math.min(2, n);
+  const provOk = !P.group || P.group.some(p => has(addrF, p));
+  const typeOk = !P.type || has(nameF, P.type);
+  const rest = []; for (let i = 0; i + 1 < n; i++) if (i + 1 < at || i >= at + run) rest.push(P.coreF[i] + ' ' + P.coreF[i + 1]);
+  const restHit = rest.length ? rest.filter(b => has(addrF, b)).length / rest.length : 1;
+  const exact = run && it.name.normalize('NFC').toLowerCase().indexOf(P.core.slice(at, at + run).join(' ').normalize('NFC').toLowerCase()) >= 0;
+  it.dist = S.me ? hav(S.me, [it.lat, it.lng]) : null;
+  it.provOk = provOk;
+  it.relevant = run >= need || !!it.strict;
+  it.good = provOk && typeOk && (it.strict || (run >= need && at === 0));
+  it.score = 40 * run / Math.min(4, n || 1) + (run && at === 0 ? 15 : 0) + (P.type && typeOk ? 20 : 0) + (provOk ? 25 : -40)
+    + 15 * restHit + (exact ? 8 : 0) + (it.strict ? 15 : 0) - (it.dist ? Math.min(12, it.dist / 25000) : 0);
+  return it;
+}
+async function nominatimSearch(q, strict, opt) {
+  const b = map.getBounds().pad(2);
+  const data = await (await fetch(`${NOMINATIM}search?format=jsonv2&addressdetails=0&limit=10&countrycodes=vn&accept-language=vi`
+    + `&viewbox=${b.getWest()},${b.getNorth()},${b.getEast()},${b.getSouth()}&q=${encodeURIComponent(q)}`, opt)).json();
+  return (Array.isArray(data) ? data : []).map(r => {
+    const parts = r.display_name.split(', ').filter(x => !/^\d{5,6}$/.test(x) && x !== 'Việt Nam');
+    return {lat: +r.lat, lng: +r.lon, name: r.name || parts[0], full: parts.join(', '), sub: parts.filter((x, i) => i || x !== r.name).slice(0, 5).join(', '), strict};
+  });
+}
 async function photon(q, opt) {
   try {
-    const c = map.getCenter();
-    const j = await (await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=${c.lat}&lon=${c.lng}&limit=10`, opt)).json();
+    const c = S.me || [map.getCenter().lat, map.getCenter().lng];
+    const j = await (await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=${c[0]}&lon=${c[1]}&limit=15`, opt)).json();
     return (j.features || []).filter(f => !f.properties.countrycode || f.properties.countrycode === 'VN').map(f => {
-      const p = f.properties, sub = [p.street, p.district, p.city, p.county, p.state].filter(Boolean).join(', ');
-      return {lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], name: p.name || sub.split(', ')[0] || q, sub};
+      const p = f.properties, a = [p.street, p.locality, p.district, p.city, p.county, p.state].filter((x, i, l) => x && l.indexOf(x) === i), sub = a.join(', ');
+      return {lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], name: p.name || a[0] || q, full: sub, sub};
     });
   } catch (e) { if (e.name === 'AbortError') throw e; return []; }
+}
+function rankItems(list, P) {
+  const seen = {};
+  let out = list.map(it => scoreItem(it, P)).filter(it => it.relevant).sort((a, b) => b.score - a.score)
+    .filter(it => { const k = fold(it.name) + '|' + fold(it.sub); return seen[k] ? false : (seen[k] = 1); });
+  if (out.some(it => it.provOk)) out = out.filter(it => it.provOk); // đã nói rõ tỉnh thì không đưa tỉnh khác
+  return out.slice(0, 8);
+}
+// Các cách hỏi rút gọn dần khi hỏi nguyên câu không ra
+function relaxQueries(P, q) {
+  const tail = P.prov ? ', ' + P.prov : '', c = P.core, t = P.typeW ? P.typeW + ' ' : '', out = [];
+  const add = x => { if (fold(x) !== fold(q) && out.every(y => fold(y) !== fold(x))) out.push(x); };
+  if (c.length > 4) add(t + c.slice(0, 2).join(' ') + ', ' + c.slice(2, 4).join(' ') + tail);
+  if (c.length > 2 || !P.prov) add(t + c.slice(0, 2).join(' ') + tail);
+  if (t) add(c.slice(0, 2).join(' ') + tail);
+  if (tail) add(c.slice(0, 4).join(' ')); // bản đồ có thể còn ghi tên tỉnh cũ: hỏi không kèm tỉnh, rồi tự lọc theo nhóm tỉnh
+  return out.slice(0, 4);
+}
+const waitMs = ms => new Promise(r => setTimeout(r, ms));
+async function searchPlaces(q, opt, alive, onPart) {
+  const P = parseQuery(q);
+  let all = [], failed = 0, err = null;
+  const nomi = (x, strict) => nominatimSearch(x, strict, opt).catch(e => { if (e.name === 'AbortError') throw e; failed++; err = e; return []; });
+  const first = await Promise.all([nomi(q, true), photon(q, opt)]);
+  all = first[0].concat(first[1]);
+  let ranked = rankItems(all, P);
+  const qs = relaxQueries(P, q);
+  for (let i = 0; i < qs.length && !ranked.some(it => it.good); i++) {
+    if (!alive()) return null;
+    onPart(ranked);
+    await waitMs(1100); // máy chủ miễn phí chỉ cho hỏi 1 lần/giây
+    if (!alive()) return null;
+    const more = await Promise.all([nomi(qs[i], false), i < 2 ? photon(qs[i], opt) : []]);
+    all = all.concat(more[0], more[1]);
+    ranked = rankItems(all, P);
+  }
+  if (!ranked.length && failed) throw err;
+  return {items: ranked, good: ranked.some(it => it.good), P};
 }
 function showSugg(items) {
   const box = $('sugg');
@@ -418,28 +527,25 @@ function onSearchInput(e) {
   const which = e.target.id === 'inFrom' ? 'from' : 'to';
   S.activeInput = which;
   const q = e.target.value.trim();
-  clearTimeout(searchT);
+  clearTimeout(searchT); searchSeq++;
   if (q.length < 2) { defaultSugg(which); return; }
   const c = parseCoord(q);
   if (c) { showSugg([Object.assign({}, c, {icon: '📌'})]); return; }
+  const seq = ++searchSeq; // máy cũ không hủy được yêu cầu: bỏ qua kết quả của lần tìm trước về muộn
+  const alive = () => seq === searchSeq;
   searchT = setTimeout(async () => {
     try {
       if (searchCtrl) searchCtrl.abort();
       searchCtrl = window.AbortController ? new AbortController() : null;
-      const b = map.getBounds().pad(2);
-      const url = `${NOMINATIM}search?format=jsonv2&addressdetails=0&limit=8&countrycodes=vn&accept-language=vi`
-        + `&viewbox=${b.getWest()},${b.getNorth()},${b.getEast()},${b.getSouth()}&q=${encodeURIComponent(q)}`;
-      const opt = searchCtrl ? {signal: searchCtrl.signal} : {};
-      let data = await (await fetch(url, opt)).json();
-      if (!Array.isArray(data)) data = [];
-      let items = data.map(r => {
-        const parts = r.display_name.split(', ');
-        return {lat: +r.lat, lng: +r.lon, name: r.name || parts[0], sub: parts.slice(1, 4).join(', ')};
-      });
-      if (!items.length) items = await photon(q, opt);
-      if (!items.length) { showSugg([{icon: '⚠', name: 'Không tìm thấy kết quả — thử nói hoặc gõ có dấu', none: true}]); return; }
-      showSugg(items);
-    } catch (err) { if (err.name !== 'AbortError') toast('Lỗi tìm kiếm: ' + (err.message || err) + ' — bấm 🔧 để kiểm tra', 5000); }
+      const withDist = l => l.map(it => Object.assign({}, it, {sub: it.sub + (it.dist ? ' · cách ' + fmtDist(it.dist) : '')}));
+      const note = name => ({icon: '⚠', name, none: true});
+      const wait = {icon: '⏳', name: 'Đang tìm kỹ hơn...', none: true};
+      const res = await searchPlaces(q, searchCtrl ? {signal: searchCtrl.signal} : {}, alive, part => showSugg([wait].concat(withDist(part))));
+      if (!res || !alive()) return;
+      const want = ((res.P.typeW ? res.P.typeW + ' ' : '') + res.P.core.slice(0, 2).join(' ')).trim();
+      if (!res.items.length) showSugg([note(`Bản đồ chưa có "${want}". Thử tên xã, tên đường gần đó, hoặc chạm vào bản đồ để chọn điểm.`)]);
+      else showSugg((res.good ? [] : [note(`Bản đồ chưa có đúng "${want}". Nơi gần đúng nhất:`)]).concat(withDist(res.items)));
+    } catch (err) { if (err.name !== 'AbortError' && alive()) toast('Lỗi tìm kiếm: ' + (err.message || err) + ' — bấm 🔧 để kiểm tra', 5000); }
   }, e.delay != null ? e.delay : 600);
 }
 ['inFrom', 'inTo'].forEach(id => {
@@ -456,6 +562,7 @@ function addRecent(p) {
 }
 function pick(it) {
   if (it.none) return;
+  searchSeq++;
   $('sugg').innerHTML = '';
   document.activeElement && document.activeElement.blur();
   if (S.activeInput === 'from') {
@@ -528,7 +635,8 @@ let tapLL = null, tapName = '';
 map.on('click', async e => {
   if (S.nav) return;
   tapLL = e.latlng; tapName = `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`;
-  const pop = L.popup().setLatLng(e.latlng).setContent(popHtml()).openOn(map);
+  const tb = $('top').getBoundingClientRect();
+  const pop = L.popup({autoPanPaddingTopLeft: isLand() ? [tb.right + 10, 10] : [10, tb.bottom + 10], autoPanPaddingBottomRight: [70, 10]}).setLatLng(e.latlng).setContent(popHtml()).openOn(map);
   const nm = await reverse(e.latlng.lat, e.latlng.lng);
   if (tapLL === e.latlng) { tapName = nm; pop.setContent(popHtml()); }
 });
@@ -641,32 +749,52 @@ function rankRoutes() {
     R[iEasy].tags.push('Dễ đi nhất');
   }
 }
-// Tải trước ảnh bản đồ dọc tuyến (mức 15–17, kèm các ô bên cạnh), tối đa ~600 ô, 4 ô cùng lúc
-let prefetchJob = 0;
+// Tải trước ảnh bản đồ: (1) lớp nền thô của cả tuyến ngay khi có tuyến; (2) lúc chạy, vài ô nét ngay phía trước
+// đúng mức phóng to đang dùng. Không tải hàng loạt để ảnh đang cần xem không phải xếp hàng.
+const pfSeen = {}; let pfQueue = [], pfBusy = 0;
+function tileOf(lat, lng, z) {
+  const n = 1 << z, la = toRad(lat);
+  return [Math.floor((lng + 180) / 360 * n), Math.floor((1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2 * n)];
+}
+function pfAdd(z, x, y) {
+  const u = sat ? L.Util.template(ESRI_SAT, {z, x, y}) : `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
+  if (pfSeen[u]) return;
+  pfSeen[u] = 1; pfQueue.push(u);
+}
+function pfRun() {
+  while (pfBusy < 2 && pfQueue.length) {
+    pfBusy++;
+    const img = new Image();
+    img.onload = img.onerror = () => { pfBusy--; pfRun(); };
+    img.src = pfQueue.shift();
+  }
+}
 function prefetchRoute(r) {
   if (!r) return;
-  const job = ++prefetchJob, urls = [], seen = {};
-  const tileOf = (lat, lng, z) => { const n = 1 << z, x = Math.floor((lng + 180) / 360 * n), la = lat * Math.PI / 180, y = Math.floor((1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2 * n); return [x, y]; };
-  const zs = SLOW_DEV ? [16, 17] : [15, 16, 17];
-  for (let i = 0; i < r.coords.length; i++) {
-    if (i > 0 && r.cum[i] - (r._lastPf || 0) < 120 && i < r.coords.length - 1) continue;
-    r._lastPf = r.cum[i];
-    zs.forEach(z => {
-      const [x, y] = tileOf(r.coords[i][0], r.coords[i][1], z);
-      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-        const k = z + '/' + (x + dx) + '/' + (y + dy);
-        if (!seen[k]) { seen[k] = 1; urls.push(sat ? `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y + dy}/${x + dx}` : `https://tile.openstreetmap.org/${k}.png`); }
-      }
-    });
+  pfQueue = [];
+  let last = -1e9, n = 0;
+  for (let i = 0; i < r.coords.length && n < 150; i++) {
+    if (r.cum[i] - last < 1500) continue;
+    last = r.cum[i]; n++;
+    const t = tileOf(r.coords[i][0], r.coords[i][1], UNDER_Z);
+    pfAdd(UNDER_Z, t[0], t[1]);
   }
-  r._lastPf = 0;
-  const list = urls.slice(0, 600);
-  let idx = 0;
-  const next = () => {
-    if (job !== prefetchJob || idx >= list.length) return;
-    const img = new Image(); img.onload = img.onerror = () => setTimeout(next, 30); img.src = list[idx++];
-  };
-  for (let k = 0; k < 4; k++) setTimeout(next, 1500 + k * 100); // đợi bản đồ hiện xong mới tải trước
+  setTimeout(pfRun, 1500); // đợi bản đồ hiện xong mới tải trước
+}
+let pfAt = -1e9, pfFor = null, pfZ = 0;
+function prefetchAhead(r, i, along, zoom) {
+  const z = Math.min(zoom, 19);
+  if (pfFor === r && pfZ === z && Math.abs(along - pfAt) < 300) return;
+  pfFor = r; pfAt = along; pfZ = z;
+  const px = 40075016 * Math.cos(toRad(S.me[0])) / (1 << z); // bề rộng một ô ảnh (mét)
+  let last = -1e9;
+  for (let k = i; k < r.coords.length && r.cum[k] < along + px * 6; k++) {
+    if (r.cum[k] - last < px / 2) continue;
+    last = r.cum[k];
+    const t = tileOf(r.coords[k][0], r.coords[k][1], z);
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) pfAdd(z, t[0] + dx, t[1] + dy);
+  }
+  pfRun();
 }
 function clearRoute() { S.layers.forEach(l => map.removeLayer(l)); S.layers = []; S.routes = []; }
 
@@ -675,8 +803,7 @@ async function fetchRoute(from, to) {
   let lastErr;
   for (const base of ROUTERS[S.profile]) {
     try {
-      let res = await fetch(base + q + '&annotations=maxspeed,speed');
-      if (!res.ok) res = await fetch(base + q);
+      const res = await fetch(base + q);
       const j = await res.json();
       if (j.code === 'Ok' && j.routes.length) return j.routes;
       lastErr = new Error(j.message || j.code);
@@ -823,7 +950,7 @@ async function detectArea(p) {
 }
 function areaTick() {
   if (!S.me || S.areaBusy) return;
-  if (S.areaAt && hav(S.areaAt, S.me) < 400 && Date.now() - S.areaT < 90000) return;
+  if (S.areaAt && hav(S.areaAt, S.me) < Math.max(400, (S.speed || 0) * 45) && Date.now() - S.areaT < 90000) return;
   S.areaAt = S.me.slice(); S.areaT = Date.now(); S.areaBusy = true;
   detectArea(S.areaAt).then(a => {
     S.areaBusy = false;
@@ -1181,6 +1308,7 @@ function navUpdate() {
     if (S.zoomNow == null) S.zoomNow = want;
     if (want !== S.zoomNow) { S.zoomCand === want ? S.zoomCandN++ : (S.zoomCand = want, S.zoomCandN = 1); if (S.zoomCandN >= 4) { S.zoomNow = want; S.zoomCand = null; } }
     else S.zoomCand = null;
+    prefetchAhead(r, pr.i, pr.along, S.zoomNow);
     const z = S.zoomNow, anim = {animate: true, duration: SLOW_DEV ? .3 : .5};
     if (S.headUp) { applyRot(true); map.setView(S.me, z, anim); return; }
     applyRot(false);

@@ -28,7 +28,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.webkit.WebViewAssetLoader
-import java.io.ByteArrayInputStream
+import java.io.IOException
+import java.io.InputStream
 import java.net.URL
 import java.security.KeyStore
 import java.security.Security
@@ -95,29 +96,35 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         "overpass-api.de", "overpass.kumi.systems", "overpass.private.coffee", "photon.komoot.io")
     private val skipHeaders = setOf("accept-encoding", "if-none-match", "if-modified-since", "range", "origin")
 
+    // Android cũ gọi shouldInterceptRequest lần lượt trên MỘT luồng: nếu chờ mạng ở đó thì mọi ảnh bản đồ phải đứng chờ theo.
+    // Vì vậy trả về ngay một luồng dữ liệu "lười", chỉ kết nối mạng khi WebView bắt đầu đọc (ở luồng khác).
+    private class LazyStream(private val open: () -> InputStream) : InputStream() {
+        private var src: InputStream? = null
+        private fun s(): InputStream = src ?: open().also { src = it }
+        override fun read(): Int = s().read()
+        override fun read(b: ByteArray, off: Int, len: Int): Int = s().read(b, off, len)
+        override fun available(): Int = 0
+        override fun close() { src?.close() }
+    }
+
     private fun nativeFetch(req: WebResourceRequest): WebResourceResponse? {
         val client = http ?: return null
-        return try {
-            val rb = Request.Builder().url(req.url.toString())
-            req.requestHeaders?.forEach { (k, v) -> if (k.lowercase() !in skipHeaders && !k.equals("User-Agent", true)) rb.header(k, v) }
-            rb.header("User-Agent", userAgent)
-            val resp = client.newCall(rb.build()).execute()
-            val code = resp.code
-            if (code in 300..399) { resp.close(); return null }
-            val body = resp.body ?: run { resp.close(); return null }
-            val ct = resp.header("Content-Type") ?: "application/octet-stream"
-            val mime = ct.substringBefore(';').trim()
-            val enc = Regex("charset=([^;]+)", RegexOption.IGNORE_CASE).find(ct)?.groupValues?.get(1)?.trim()
-            val headers = HashMap<String, String>()
-            for (name in resp.headers.names()) {
-                val lk = name.lowercase()
-                if (lk == "content-encoding" || lk == "content-length" || lk == "transfer-encoding" || lk.startsWith("access-control")) continue
-                headers[name] = resp.headers.values(name).joinToString(",")
+        val rb = Request.Builder().url(req.url.toString())
+        req.requestHeaders?.forEach { (k, v) -> if (k.lowercase() !in skipHeaders && !k.equals("User-Agent", true)) rb.header(k, v) }
+        rb.header("User-Agent", userAgent)
+        val request = rb.build()
+        val body = LazyStream {
+            val call = client.newCall(request)
+            call.timeout().timeout(20, TimeUnit.SECONDS)
+            val resp = call.execute()
+            val b = resp.body
+            // Lỗi có nội dung JSON (ví dụ "không có đường") vẫn chuyển cho giao diện; còn lại báo lỗi mạng
+            if (b == null || (resp.code >= 400 && resp.header("Content-Type")?.contains("json") != true)) {
+                resp.close(); throw IOException("HTTP " + resp.code)
             }
-            headers["Access-Control-Allow-Origin"] = "*"
-            val reason = resp.message.takeIf { it.isNotBlank() } ?: "OK"
-            WebResourceResponse(mime, enc, code, reason, headers, body.byteStream())
-        } catch (e: Exception) { null }
+            b.byteStream()
+        }
+        return WebResourceResponse("application/json", "utf-8", 200, "OK", hashMapOf("Access-Control-Allow-Origin" to "*"), body)
     }
 
     private val listener = object : LocationListener {
