@@ -128,6 +128,40 @@ async def main():
         await pg.click('#lim'); await pg.click('#pickBox button:nth-of-type(2)'); await fix(pg, (52 * 14, 15), 14, 90); await pg.wait_for_timeout(300)
         check('Tự nhập biển 50: app dùng số đó', await pg.evaluate("document.getElementById('limV').textContent") == '50')
         check('Không lỗi JavaScript (tầng, biển)', not pg.errs, pg.errs)
+        # ---- 8. Tình huống khó
+        G['EDGE_OF'] = lambda p: lo; G['LOCATE'] = [{'edges': []}]
+        # 8a. Máy không báo tốc độ và hướng; xen vị trí wifi lệch 150 m; rồi vào hầm mất GPS 20 giây
+        pg = await new(b); await start(pg); n0 = len(req); R = []; s = 0
+        async def raw(x, y, acc): await pg.evaluate("([a,b,c]) => onPos({coords:{latitude:a, longitude:b, accuracy:c, speed:null, heading:null}})", [*P(x, y), acc])
+        for i in range(22):
+            s += 11; e = noise(st, 4); await raw(s + e[0], e[1], 8)
+            if i % 3 == 2: await pg.wait_for_timeout(300); await raw(s + 100, 110, 150); await pg.wait_for_timeout(700)
+            else: await pg.wait_for_timeout(1000)
+            R.append((await pg.evaluate(VIEW))['rot'])
+        al = await pg.evaluate('S.nf.along'); check('Máy không báo tốc độ/hướng + xen vị trí wifi: vẫn bám đúng', abs(al - s) < 35 and max(R[6:]) - min(R[6:]) < 3 and len(req) == n0, [round(al), s])
+        await pg.wait_for_timeout(20000); s += 220
+        for i in range(5): s += 11; await fix(pg, (s, 0), 11, 90); await pg.wait_for_timeout(1000)
+        al = await pg.evaluate('S.nf.along'); check('Ra khỏi hầm (mất GPS 20 giây): vào lại đúng chỗ ngay', abs(al - s) < 30 and len(req) == n0, [round(al), s])
+        # 8b. GPS 5 lần/giây, ôm cua thật tại chỗ rẽ
+        for i in range(60):
+            s += 2.2 * (4 if s < 850 else 1); q, h = path(XY, s); await fix(pg, (q[0] + random.gauss(0, 2), q[1] + random.gauss(0, 2)), 11, h + random.gauss(0, 5)); await pg.wait_for_timeout(200)
+        v = await pg.evaluate(VIEW); al = await pg.evaluate('S.nf.along'); check('Qua chỗ rẽ (GPS 5 lần/giây): đổi sang chỉ dẫn kế tiếp, không tìm lại đường', 'Phố E' in v['text'] and abs(al - s) < 25 and len(req) == n0, [v['text'], round(al), round(s)])
+        # 8c. Đến nơi
+        s = 2060
+        for i in range(16):
+            s = min(2200, s + 11); q, h = path(XY, s); await fix(pg, q, 11 if s < 2190 else 2, h); await pg.wait_for_timeout(500)
+        said = await pg.evaluate('__s'); check('Đến nơi: báo đã đến và kết thúc', not await pg.evaluate('S.nav'), said[-2:])
+        check('Không lỗi JavaScript (khó 1)', not pg.errs, pg.errs)
+        # 8d. Đi sai đường lúc mất mạng: không đọc lặp liên tục, có mạng lại thì tìm được ngay
+        pg = await new(b); await start(pg)
+        for i in range(8): await fix(pg, (i * 11, 0), 11, 90); await pg.wait_for_timeout(200)
+        await pg.evaluate("window.__f = window.fetch; window.fetch = (u, o) => /routing/.test(u) ? Promise.reject(new TypeError('Failed to fetch')) : __f(u, o); __s.length = 0")
+        for i in range(40): await fix(pg, (80, -i * 11), 11, 180); await pg.wait_for_timeout(1000)
+        k = [x for x in await pg.evaluate('__s') if 'Đang tìm' in x]; still = await pg.evaluate("S.nav && S.routes.length > 0"); MAIN = mk(line((80, -440), (80, -1500)) + [(80, -1500)], [('depart', 'straight', 'Phố X', (80, -440), 1060), ('arrive', 'left', 'Phố X', (80, -1500), 0)], 100)
+        await pg.evaluate("window.fetch = __f")
+        for i in range(40, 56): await fix(pg, (80, -i * 11), 11, 180); await pg.wait_for_timeout(1000)
+        check('Mất mạng lúc đi sai: giữ tuyến cũ, chỉ đọc 1 lần, có mạng là tìm được', still and len(k) == 1 and any('Đã tìm được' in x for x in await pg.evaluate('__s')), [len(k), await pg.evaluate('S.routes[0].total')]); MAIN = old
+        check('Không lỗi JavaScript (khó 2)', not pg.errs, pg.errs)
         await b.close()
     print('TONG KET:', sum(results), '/', len(results)); sys.exit(0 if all(results) else 1)
 G = globals()

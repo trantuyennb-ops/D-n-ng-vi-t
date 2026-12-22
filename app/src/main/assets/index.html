@@ -1011,6 +1011,7 @@ async function route(keepNav = false, at) {
   try {
     const seq = ++routeSeq, rs = await fetchRoute(from, [S.dest.lat, S.dest.lng], !S.origin && (S.speed || 0) > 2.5 ? S.heading : null);
     if (seq !== routeSeq) return; // đã có yêu cầu mới hơn
+    S.rrSaid = 0;
     clearRoute();
     S.routes = rs.map(prep); rankRoutes(); S.sel = S.rec;
     if (S.origin) originMarker.setLatLng(from).addTo(map); else map.removeLayer(originMarker);
@@ -1537,6 +1538,8 @@ function trackAlong(pr, r) {
   F.along = Math.max(0, Math.min(r.total, a)); F.t = now;
   return F.along;
 }
+// Mất mạng thì app thử lại nhiều lần, nhưng chỉ đọc một lần mỗi 90 giây
+function sayReroute() { if (Date.now() - (S.rrSaid || 0) > 90000) { S.rrSaid = Date.now(); say('Đang tìm đường mới.'); } }
 function navUpdate() {
   const r = S.routes[S.sel];
   if (!r || !S.me) return;
@@ -1556,7 +1559,7 @@ function navUpdate() {
         say('Đã chuyển sang tuyến khác. ' + fmtDur(left) + ' nữa đến nơi.'); toast('↪ Đã chuyển sang tuyến khác');
         return;
       }
-      say('Đang tìm đường mới.'); toast('Đang tìm đường mới...');
+      sayReroute(); toast('Đang tìm đường mới...');
       S.origin = null; route(true);
       return;
     }
@@ -1568,7 +1571,7 @@ function navUpdate() {
   if (!S.sim && !off && (S.speed || 0) > 3 && Math.abs(angDiff(rb, S.heading)) > 120) {
     if (!S.wrong) S.wrong = {t: now, ll: S.me};
     if (now - S.wrong.t > 5000 && hav(S.wrong.ll, S.me) > 40 && now - S.lastReroute > 12000) {
-      S.lastReroute = now; S.wrong = null; S.origin = null; say('Đang tìm đường mới.'); route(true); return;
+      S.lastReroute = now; S.wrong = null; S.origin = null; sayReroute(); route(true); return;
     }
   } else S.wrong = null;
 

@@ -92,7 +92,7 @@ async def main():
         if SHOT: await pg.screenshot(path=SHOT + '/tim_kiem.png')
         gaps = [y - x for x, y in zip(nomi_times, nomi_times[1:])]; check('Không hỏi máy chủ quá 1 lần/giây', all(g > .95 for g in gaps), [round(g, 2) for g in gaps])
         r = await go('Yên Nhân Yên Mô Ninh Bình'); check('Đủ xã huyện tỉnh', 'Xã Yên Nhân' in r[0] and 'Yên Mô' in r[0] and 'Yên Từ' in r[0], r)
-        r = await go('xóm Yên Hòa Yên Nhân Yên Mô Ninh Bình'); check('Xóm + xã: ra đúng xã, nói rõ chưa có xóm', 'chưa có xóm' in r[0] and 'Xã Yên Nhân' in r[1], r)
+        r = await go('xóm Chùa Yên Nhân Yên Mô Ninh Bình'); check('Xóm + xã: ra đúng xã, nói rõ chưa có xóm', 'chưa có xóm' in r[0] and 'Xã Yên Nhân' in r[1], r)
         r = await go('xã Khánh Thượng Yên Mô Ninh Bình'); check('Xã cũ khác', 'Xã Khánh Thượng' in r[0], r)
         r = await go('yen nhan yen mo'); check('Gõ không dấu', 'Yên Nhân' in r[0], r)
         r = await go('chợ Rồng Ninh Bình'); check('Chợ + tỉnh', 'Chợ Rồng' in r[0] and 'Ninh Bình' in r[0], r)

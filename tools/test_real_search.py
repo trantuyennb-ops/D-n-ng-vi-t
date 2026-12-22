@@ -2,7 +2,7 @@
 import asyncio, time
 from playwright.async_api import async_playwright
 Q = ["chợ Phú Lộc Phú Ninh Việt Trì Phú Thọ", "chợ Phú Lộc Phù Ninh Phú Thọ", "Yên Nhân Yên Mô Ninh Bình", "yen nhan yen mo ninh binh", "Tràng An Ninh Bình", "bệnh viện Bạch Mai Hà Nội",
-     "sân bay Nội Bài", "ga Hà Nội", "bến xe Giáp Bát", "chợ Rồng Nam Định", "12 Nguyễn Trãi Hà Nội", "Quảng Xương Thanh Hóa", "chùa Bái Đính", "xóm Yên Hòa Yên Nhân Yên Mô Ninh Bình", "Phú Lộc Phù Ninh", "Nguyễn Trãi Hà Nội", "chợ Đồng Xuân", "Phú Lộc", "xã Khánh Thượng Yên Mô Ninh Bình", "Việt Trì Phú Thọ"]
+     "sân bay Nội Bài", "ga Hà Nội", "bến xe Giáp Bát", "chợ Rồng Nam Định", "12 Nguyễn Trãi Hà Nội", "25 Lê Duẩn Hà Nội", "120 Trần Hưng Đạo Ninh Bình", "Quảng Xương Thanh Hóa", "chùa Bái Đính", "xóm Chùa Yên Nhân Yên Mô Ninh Bình", "Phú Lộc Phù Ninh", "Nguyễn Trãi Hà Nội", "chợ Đồng Xuân", "Phú Lộc", "xã Khánh Thượng Yên Mô Ninh Bình", "Việt Trì Phú Thọ"]
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch()
