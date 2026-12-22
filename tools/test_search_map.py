@@ -15,9 +15,9 @@ URL = f'http://127.0.0.1:{srv.server_port}/index.html'
 def fold(t):
     t = unicodedata.normalize('NFD', t.replace('đ', 'd').replace('Đ', 'D')); t = ''.join(c for c in t if not unicodedata.combining(c)).lower()
     return ' '.join(''.join(c if c.isalnum() else ' ' for c in t).split())
-DB = [('Phú Lộc', 'Xã Phú Lộc, Huyện Phù Ninh, Tỉnh Phú Thọ', 21.43, 105.31), ('Phú Lộc', 'Xã Phú Lộc, Huyện Nho Quan, Tỉnh Ninh Bình', 20.25, 105.77),
+DB = [('Khu 4, Gia Thanh, Phù Ninh, Phú Thọ', 'Xã Phù Ninh, Phú Thọ', 21.45, 105.32),
       ('Chợ Phù Lộc', 'Phường Phù Chẩn, Từ Sơn, Tỉnh Bắc Ninh', 21.09, 105.97), ('Chợ Rồng', 'Phường Vân Giang, Thành phố Ninh Bình, Tỉnh Ninh Bình', 20.25, 105.97),
-      ('Tràng An', 'Xã Trường Yên, Huyện Hoa Lư, Tỉnh Ninh Bình', 20.25, 105.91), ('Yên Nhân', 'Xã Yên Nhân, Huyện Yên Mô, Tỉnh Ninh Bình', 20.10, 105.98),
+      ('Tràng An', 'Xã Trường Yên, Huyện Hoa Lư, Tỉnh Ninh Bình', 20.25, 105.91), ('Yên Mô', 'Yên Thịnh, Tỉnh Ninh Bình', 20.16, 106.0),
       ('Đường Nguyễn Trãi', 'Phường Thanh Xuân, Hà Nội', 21.0, 105.81), ('Bệnh viện Bạch Mai', 'Đường Giải Phóng, Phường Kim Liên, Hà Nội', 21.0, 105.84)]
 JUNK = [('Chi cục Chất lượng, Chế biến và Phát triển thị trường tỉnh Phú Thọ', 'Phố Minh Lang', 'Việt Trì', 'Phú Thọ'), ('Chi cục Quản lý đất đai, đo đạc, bản đồ và viễn thám tỉnh Phú Thọ', 'Nguyễn Tất Thành', 'Việt Trì', 'Phú Thọ'),
         ('Nghĩa trang khu phố Phù Lộc', '', 'Đại Đồng', 'Bắc Ninh'), ('Phố Phù Lộc', '', 'Từ Sơn', 'Bắc Ninh')]
@@ -67,10 +67,12 @@ async def main():
         check('Câu trong ảnh: ra xã Phú Lộc (Phù Ninh, Phú Thọ), báo rõ là gần đúng', 'chưa có đúng' in r[0] and 'Phù Ninh' in r[1], r)
         if SHOT: await pg.screenshot(path=SHOT + '/tim_kiem.png')
         gaps = [y - x for x, y in zip(nomi_times, nomi_times[1:])]; check('Không hỏi máy chủ quá 1 lần/giây', all(g > .95 for g in gaps), [round(g, 2) for g in gaps])
-        r = await go('Yên Nhân Yên Mô Ninh Bình'); check('Đủ xã huyện tỉnh', 'Yên Nhân' in r[0] and 'Yên Mô' in r[0] and len(r) == 1, r)
+        r = await go('Yên Nhân Yên Mô Ninh Bình'); check('Đủ xã huyện tỉnh', 'Xã Yên Nhân' in r[0] and 'Yên Mô' in r[0] and 'Yên Từ' in r[0], r)
+        r = await go('xóm Yên Hòa Yên Nhân Yên Mô Ninh Bình'); check('Xóm + xã + huyện + tỉnh: ra đúng xã', 'Xã Yên Nhân' in r[0], r)
+        r = await go('xã Khánh Thượng Yên Mô Ninh Bình'); check('Xã cũ khác', 'Xã Khánh Thượng' in r[0], r)
         r = await go('yen nhan yen mo'); check('Gõ không dấu', 'Yên Nhân' in r[0], r)
         r = await go('chợ Rồng Ninh Bình'); check('Chợ + tỉnh', 'Chợ Rồng' in r[0] and 'Ninh Bình' in r[0], r)
-        r = await go('Yên Nhân Yên Mô Nam Định'); check('Tỉnh cũ/mới đã sáp nhập vẫn ra', any('Yên Mô' in x for x in r), r)
+        r = await go('Yên Nhân Yên Mô Hà Nam'); check('Tỉnh cũ/mới đã sáp nhập vẫn ra', any('Yên Mô' in x for x in r), r)
         r = await go('bệnh viện Bạch Mai'); check('Bệnh viện', 'Bệnh viện Bạch Mai' in r[0], r)
         r = await go('12 Nguyễn Trãi Hà Nội'); check('Số nhà + đường', 'Đường Nguyễn Trãi' in r[0], r)
         r = await go('Phú Lộc'); check('Tên trùng: nơi gần xe hơn đứng trước', 'Phú Thọ' in r[0], r)

@@ -427,12 +427,14 @@ function parseQuery(q) {
   PROV.forEach(g => g.forEach(p => { if (ends(p) && p.length > fold(prov).length) { group = g; prov = w.slice(-p.split(' ').length).join(' '); } }));
   if (group) w = w.slice(0, -prov.split(' ').length);
   while (w.length > 1 && ['tinh', 'tp'].indexOf(fold(w[w.length - 1])) >= 0) w.pop();
-  while (w.length > 2 && (/^\d+[a-z]?([\/-]\d+)*$/i.test(w[0]) || ['so', 'ngo', 'ngach', 'hem'].indexOf(fold(w[0])) >= 0)) w.shift(); // bỏ số nhà, bản đồ ít khi có
+  let num = false;
+  while (w.length > 2 && (/^\d+[a-z]?([\/-]\d+)*$/i.test(w[0]) || ['so', 'ngo', 'ngach', 'hem'].indexOf(fold(w[0])) >= 0)) { w.shift(); num = true; } // bỏ số nhà, bản đồ ít khi có
   let type = '';
   PLACE_TYPES.forEach(t => { const n = t.split(' ').length; if (w.length > n && fold(w.slice(0, n).join(' ')) === t && t.length > type.length) type = t; });
   const tn = type ? type.split(' ').length : 0;
   const core = w.slice(tn).filter((x, i, a) => a.length < 3 || ADMIN.indexOf(fold(x)) < 0); // bỏ chữ xã, huyện, đường...
-  return {typeW: w.slice(0, tn).join(' '), type, core, coreF: core.map(fold), group, prov};
+  const hamlet = ['xom', 'thon', 'to', 'ap', 'ban', 'khu', 'duong', 'pho'].indexOf(fold(w[tn])) >= 0; // chữ đầu là xóm/thôn/đường, không phải tên xã
+  return {num, hamlet, typeW: w.slice(0, tn).join(' '), type, core, coreF: core.map(fold), group, prov};
 }
 function scoreItem(it, P) {
   const nameF = fold(it.name), addrF = fold(it.name + ' ' + it.full), n = P.coreF.length;
@@ -448,10 +450,37 @@ function scoreItem(it, P) {
   it.dist = S.me ? hav(S.me, [it.lat, it.lng]) : null;
   it.provOk = provOk;
   it.relevant = run >= need || !!it.strict;
-  it.good = provOk && typeOk && (it.strict || (run >= need && at === 0));
+  it.good = provOk && typeOk && (it.strict || (run >= need && at === 0) || !!it.dOk);
+  if (it.ward) it.relevant = true;
   it.score = 40 * run / Math.min(4, n || 1) + (run && at === 0 ? 15 : 0) + (P.type && typeOk ? 20 : 0) + (provOk ? 25 : -40)
-    + 15 * restHit + (exact ? 8 : 0) + (it.strict ? 15 : 0) - (it.dist ? Math.min(12, it.dist / 25000) : 0);
+    + (it.dOk ? 30 : 0) + (run && nameF.replace(/^(xa|phuong|thi tran|huyen|duong|pho) /, '') === P.coreF.join(' ') ? 12 : 0) + 15 * restHit + (exact ? 8 : 0) + (it.strict ? 15 : 0) - (it.dist ? Math.min(12, it.dist / 25000) : 0);
   return it;
+}
+/* Xã/phường cũ (trước 7/2025) đóng sẵn trong app: bản đồ đã bỏ tên các xã này sau khi sáp nhập.
+   Dữ liệu: vietnamadminunits (giấy phép MIT, © 2025 Tran Ngoc Minh Hieu) */
+let wardP = null;
+function loadWards() {
+  return wardP || (wardP = fetch('xa_vn.json').then(r => r.json()).then(j => j.w.map(w => {
+    const d = j.d[w[1]], key = fold(w[0].replace(/^(Xã|Phường|Thị trấn)\s+/i, ''));
+    return {key, name: w[0], dist: d[0], prov: j.p[d[1]], lat: w[2], lng: w[3], now: w[4]};
+  })).catch(() => { wardP = null; return []; }));
+}
+async function wardSearch(P) {
+  const ws = await loadWards(), text = P.coreF.join(' ');
+  let hit = ws.filter(w => has(text, w.key));
+  if (P.group) hit = hit.filter(w => P.group.indexOf(fold(w.prov)) >= 0);
+  hit = hit.map(w => {
+    const before = (' ' + text + ' ').split(' ' + w.key + ' ')[0].trim(), at = before ? before.split(' ').length : 0;
+    const after = P.coreF.slice(at + w.key.split(' ').length).join(' ');
+    const dk = fold(w.dist.replace(/^(Huyện|Quận|Thị xã|Thành phố)\s+/i, ''));
+    return {w, at, dk, dOk: has(after, dk)}; // tên huyện đứng sau tên xã
+  }).filter(h => !(P.hamlet && h.at === 0) || h.w.key === text);
+  if (hit.some(h => h.dOk)) hit = hit.filter(h => h.dOk); // đã nói tên huyện thì chỉ lấy xã của huyện đó
+  else hit = hit.filter(h => h.at === 0 || P.hamlet);
+  // không nói huyện lẫn tỉnh mà còn dư chữ -> đây là tên riêng khác, không phải tên xã
+  hit = hit.filter(h => h.dOk || (!P.num && (P.group || h.w.key === text)));
+  return hit.map(h => ({lat: h.w.lat, lng: h.w.lng, name: h.w.name, ward: true, dOk: h.dOk,
+    full: h.w.dist + ', ' + h.w.prov, sub: 'Trung tâm xã cũ, ' + h.w.dist + ', ' + h.w.prov + (h.w.now ? ' (nay: ' + h.w.now + ')' : '')}));
 }
 async function nominatimSearch(q, strict, opt) {
   const b = map.getBounds().pad(2);
@@ -494,11 +523,13 @@ async function searchPlaces(q, opt, alive, onPart) {
   const P = parseQuery(q);
   let all = [], failed = 0, err = null;
   const nomi = (x, strict) => nominatimSearch(x, strict, opt).catch(e => { if (e.name === 'AbortError') throw e; failed++; err = e; return []; });
+  const local = await wardSearch(P);
+  if (alive() && local.some(w => w.dOk)) onPart(rankItems(local, P)); // hiện ngay xã tìm thấy trong máy, không chờ mạng
   const first = await Promise.all([nomi(q, true), photon(q, opt)]);
-  all = first[0].concat(first[1]);
+  all = local.concat(first[0], first[1]);
   let ranked = rankItems(all, P);
   const qs = relaxQueries(P, q);
-  for (let i = 0; i < qs.length && !ranked.some(it => it.good); i++) {
+  for (let i = 0; i < qs.length && !ranked.some(it => it.good && (!it.ward || it.dOk)); i++) {
     if (!alive()) return null;
     onPart(ranked);
     await waitMs(1100); // máy chủ miễn phí chỉ cho hỏi 1 lần/giây
@@ -556,7 +587,7 @@ function onSearchInput(e) {
 }
 ['inFrom', 'inTo'].forEach(id => {
   $(id).addEventListener('input', onSearchInput);
-  $(id).addEventListener('focus', e => { S.activeInput = id === 'inFrom' ? 'from' : 'to'; if (e.target.value.trim().length < 2) defaultSugg(S.activeInput); else onSearchInput(e); });
+  $(id).addEventListener('focus', e => { loadWards(); S.activeInput = id === 'inFrom' ? 'from' : 'to'; if (e.target.value.trim().length < 2) defaultSugg(S.activeInput); else onSearchInput(e); });
 });
 document.addEventListener('click', e => { if (!$('top').contains(e.target)) $('sugg').innerHTML = ''; });
 
