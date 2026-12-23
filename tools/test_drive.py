@@ -166,6 +166,7 @@ async def main():
         check('Mất mạng lúc đi sai: giữ tuyến cũ, chỉ đọc 1 lần, có mạng là tìm được', still and len(k) == 1 and any('Đã có đường mới' in x for x in await pg.evaluate('__s')), [len(k), await pg.evaluate('S.routes[0].total')]); MAIN = old
         check('Không lỗi JavaScript (khó 2)', not pg.errs, pg.errs)
         # ---- 9. Tuyến phụ, biển báo, báo đi sai nhanh
+        up = {**lo, 'way_id': 77, 'road_class': 'motorway', 'bridge': True}
         G['EDGE_OF'] = lambda p: {**lo, 'speed_limit': 50 if p[1] > P(700, 0)[1] else 60}
         A1 = [(0, 0), (500, 0)] + line((500, 0), (500, 700)) + line((500, 700), (1500, 700)) + [(1500, 700)]
         ALT.append(mk(A1, [('depart', 'straight', 'Phố A', (0, 0), 500), ('turn', 'left', 'Phố Tắt', (500, 0), 700), ('turn', 'right', 'Phố E', (500, 700), 1000), ('arrive', 'right', 'Phố E', (1500, 700), 0)], 330)['routes'][0])
@@ -210,6 +211,14 @@ async def main():
         n = await pg.evaluate("[document.getElementById('signs').hidden, document.querySelectorAll('#signs > div').length]"); said = await pg.evaluate('__s'); check('Lái tự do: vẫn hiện và đọc biển', not n[0] and any('cấm rẽ trái' in x for x in said) and not any('cấm rẽ phải' in x for x in said), [n, said])
         if SHOT: await pg.wait_for_timeout(1200); await pg.screenshot(path=SHOT + '/bien_tu_do.png')
         check('Không lỗi JavaScript (biển)', not pg.errs, pg.errs)
+        r = await pg.evaluate("""(() => { const D = Date, at = (y, h, m) => { window.Date = class extends D { constructor(...a) { a.length ? super(...a) : super(2026, 11, y, h, m); } }; }, q = v => signOn({k: 'L', v}); const o = [];
+          at(23, 8, 0); o.push(q('06:00-09:00,16:00-19:30'), q('Mo-Fr 06:00-09:00'), q('weight>3.5'), q('')); at(23, 12, 0); o.push(q('06:00-09:00,16:00-19:30'), q('22:00-05:00')); at(27, 8, 0); o.push(q('Mo-Fr 06:00-09:00')); at(23, 23, 0); o.push(q('22:00-05:00')); window.Date = D; return o; })()""")
+        check('Biển cấm theo giờ: chỉ báo đúng giờ', r == [True, True, False, True, False, False, False, True], r)
+        # nhảy xa / mất GPS rồi có lại trên đường trên cao: không được tự báo nhầm tầng
+        G['EDGE_OF'] = lambda p: lo if p[1] < P(420, 0)[1] else (lo if random.random() < .5 else up); pg = await new(b); await start(pg)
+        up2 = await pg.evaluate("S.routes[0].sg.length")
+        for i in range(14): e = noise(st, 5); await fix(pg, (450 + i * 13 + e[0], e[1]), 13, 90); await pg.wait_for_timeout(1000)
+        said = await pg.evaluate('__s'); check('Chạy đúng tuyến sau khi GPS nhảy: không báo nhầm trên cao / bên dưới', not any('đường trên cao' in x or 'bên dưới' in x for x in said) and await cnt(pg) == 0, said[-2:]); G['EDGE_OF'] = lambda p: lo
         # nhiều xe cùng chạy, mỗi xe một kiểu nhiễu: không ai được báo sai nhầm
         async def soak(k):
             pg = await new(b); await start(pg); st = [0, 0]; s = 0; rnd = random.Random(k)

@@ -433,7 +433,8 @@ function onPos(p) {
   if (!S.lastPos || hav(S.lastPos, ll) > 8) S.lastPos = ll;
   S.speed = spd; S.me = ll; S.acc = acc; S.fixT = now;
   const tl = S.trail[S.trail.length - 1];
-  if (!tl || hav(tl, ll) > 18) { S.trail.push(ll); if (S.trail.length > 14) S.trail.shift(); }
+  if (tl && hav(tl, ll) > 150) S.trail = [ll]; // vừa mất GPS hoặc nhảy xa: bỏ vệt cũ, không so tầng đường bằng vệt đứt quãng
+  else if (!tl || hav(tl, ll) > 18) { S.trail.push(ll); if (S.trail.length > 14) S.trail.shift(); }
   if (!meMarker) {
     meMarker = L.marker(ll, {icon: meIcon, zIndexOffset: 1000}).addTo(map);
     accCircle = L.circle(ll, {radius: S.acc, color: '#1a73e8', weight: 1, fillOpacity: .1}).addTo(map);
@@ -1313,8 +1314,9 @@ function checkLevel(ms, r, i) {
   if (Date.now() < S.lvLock || !r.sg[i]) { S.lvN = 0; return; }
   const m = ms[ms.length - 1], ways = {};
   for (let k = 0; k < r.sg.length; k++) if (r.sg[k] && r.cum[k+1] > r.cum[i] - 150 && r.cum[k] < r.cum[i] + 150) ways[r.sg[k].way] = 1; // các đoạn của tuyến quanh xe
-  const last = S.trail.slice(-6), dr = last.reduce((t, p) => t + project(p, r).d, 0) / last.length;
-  const dm = ms.slice(-6).reduce((t, x) => t + x.d, 0) / Math.min(6, ms.length);
+  if (S.trail.length < 6) { S.lvN = 0; return; }
+  const mid = a => a.sort((x, y) => x - y)[Math.floor(a.length / 2)]; // trung vị: vài điểm GPS xấu không làm sai kết quả
+  const dr = mid(S.trail.slice(-6).map(p => project(p, r).d)), dm = mid(ms.slice(-6).map(x => x.d));
   const other = !ways[m.e.way] && (m.e.bridge !== r.sg[i].bridge || m.e.cls !== r.sg[i].cls);
   if (!(other && dr > 9 && dm < dr - 5)) { S.lvN = 0; return; }
   if (++S.lvN < 2) return;
@@ -1459,6 +1461,16 @@ function signSvg(k, v) {
   return `<svg viewBox="0 0 48 48">${m[k] ? m[k]() : ''}</svg>`;
 }
 const cell = (a, b) => Math.floor(a * 100) + '_' + Math.floor(b * 100);
+// Biển cấm theo giờ: chỉ báo trong giờ có hiệu lực; biển chỉ áp dụng cho xe tải thì bỏ
+function signOn(o) {
+  if (!o.v || o.k === 'H' || o.k === 'W' || o.k === 'V') return true;
+  if (/weight|length|hgv|axle/i.test(o.v)) return false;
+  const n = new Date(), m = n.getHours() * 60 + n.getMinutes(), dw = n.getDay(), T = o.v.match(/\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2}/g);
+  if (/Mo-Fr/.test(o.v) && (dw === 0 || dw === 6)) return false;
+  if (/Mo-Sa/.test(o.v) && dw === 0) return false;
+  if (!T) return true;
+  return T.some(t => { const p = t.split('-').map(x => { const h = x.trim().split(':'); return h[0] * 60 + +h[1]; }); return p[0] <= p[1] ? m >= p[0] && m <= p[1] : m >= p[0] || m <= p[1]; });
+}
 function useSigns(d) {
   if (!d || !d.s || d.s.length < 500 || (S.sgnDate && d.date <= S.sgnDate)) return;
   const G = {};
@@ -1518,7 +1530,7 @@ function signVoice(list) {
   return out;
 }
 function routeSigns(r, along, ci) {
-  const look = Math.max(300, (S.speed || 0) * 20), out = r.signs.filter(x => x.along > along - 5 && x.along < along + look).map(x => ({k: x.k, v: x.v, ll: x.ll, d: Math.max(0, x.along - along)}));
+  const look = Math.max(300, (S.speed || 0) * 20), out = r.signs.filter(x => x.along > along - 5 && x.along < along + look && signOn(x)).map(x => ({k: x.k, v: x.v, ll: x.ll, d: Math.max(0, x.along - along)}));
   // biển tốc độ sắp đổi (chỉ khi bản đồ ghi rõ số)
   const cur = limitOf(r.sg[ci]);
   for (let i = ci + 1; i < r.coords.length - 1 && r.cum[i] < along + look; i++) { const l = limitOf(r.sg[i]); if (l.exact && l.lim !== cur.lim && r.cum[Math.min(r.cum.length - 1, i + 1)] - r.cum[i] > 0) { out.push({k: 'V', v: l.lim, ll: r.coords[i], d: Math.max(0, r.cum[i] - along)}); break; } }
@@ -1529,7 +1541,7 @@ function freeSigns() { // không dẫn đường hoặc đang đi ngoài tuyến
   for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) (S.sgn[cell(S.me[0] + i * .01, S.me[1] + j * .01)] || []).forEach(o => {
     const d = hav(S.me, o.ll); if (d > look || d < 5) return;
     const df = angDiff(bearing(S.me, o.ll), S.heading); if (Math.abs(df) > 60 || d * Math.sin(toRad(Math.abs(df))) > 14) return;
-    if (o.b >= 0 && Math.abs(angDiff(o.b, S.heading)) > 35) return;
+    if ((o.b >= 0 && Math.abs(angDiff(o.b, S.heading)) > 35) || !signOn(o)) return;
     if (!out.some(x => x.k === o.k)) out.push({k: o.k, v: o.v, ll: o.ll, d});
   });
   return out.sort((a, b) => a.d - b.d);
