@@ -31,6 +31,8 @@ def route_json():
     pts = [[105.60 + i * 100 / (111320 * math.cos(math.radians(21.05))), 21.05] for i in range(LEN // 100 + 1)]
     st = lambda t, p: {'name': 'Quốc lộ 2', 'distance': LEN, 'duration': 800, 'maneuver': {'type': t, 'location': p, 'bearing_after': 90}, 'intersections': []}
     return {'code': 'Ok', 'routes': [{'distance': LEN, 'duration': 800, 'geometry': {'coordinates': pts}, 'legs': [{'steps': [st('depart', pts[0]), st('arrive', pts[-1])]}]}]}
+vreq = []
+def val_route(j): return route_json()
 ESRI = [('25 Đường Lê Duẩn, Cửa Nam, Hà Nội, 11018', 21.0273, 105.8416, 'PointAddress'), ('Phú Lộc, Phù Ninh, Phú Thọ', 21.4318, 105.2907, 'Locality'), ('Yên Nhân, Yên Từ, Ninh Bình', 20.1221, 106.0409, 'Locality')]
 LOCATE = [{'edges': []}]
 EDGE_OF = lambda p: {'way_id': 1, 'names': ['QL.2', 'Quốc lộ 2'], 'road_class': 'trunk', 'use': 'road', 'traversability': 'forward', 'lane_count': 2, 'density': 5, 'speed_limit': 90, 'bridge': False}
@@ -58,7 +60,8 @@ async def handle(route):
             return await route.fulfill(json={'features': [{'geometry': {'coordinates': [105.4, 21.3]}, 'properties': {'name': n, 'street': s, 'city': c, 'state': p, 'countrycode': 'VN'}} for n, s, c, p in JUNK]}, headers=CORS)
         if 'routing' in h: return await route.fulfill(json=route_json(), headers=CORS)
         if 'valhalla' in h:
-            j = json.loads(q['json'][0])
+            j = json.loads(q['json'][0]) if 'json' in q else {}
+            if '/route' in u.path: vreq.append(j); return await route.fulfill(json=val_route(j), headers=CORS)
             if 'locate' in u.path: return await route.fulfill(json=LOCATE, headers=CORS)
             n = 0; e = j['encoded_polyline']; pts = decode(e); mm = []; ed = {}
             for p in pts:
@@ -67,6 +70,7 @@ async def handle(route):
         if 'geocode.arcgis' in h:
             ws = fold(q['singleLine'][0]).split(); out = [{'address': a, 'location': {'y': y, 'x': x}, 'score': 98, 'attributes': {'Addr_type': t}} for a, y, x, t in ESRI if all(w in fold(a).split() for w in ws)]
             return await route.fulfill(json={'candidates': out}, headers=CORS)
+        if 'githubusercontent' in h: return await route.fulfill(status=404, body='x', headers=CORS)
         if 'overpass' in h: await asyncio.sleep(.2); return await route.fulfill(json={'elements': []}, headers=CORS)
         tiles['n'] += 1; await asyncio.sleep(tiles['delay']); return await route.fulfill(body=PNG, content_type='image/png', headers={**CORS, 'Cache-Control': 'max-age=9999'})
     except Exception: pass

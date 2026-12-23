@@ -94,7 +94,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val ownTlsHosts = setOf(
         "nominatim.openstreetmap.org", "routing.openstreetmap.de", "router.project-osrm.org",
         "overpass-api.de", "overpass.kumi.systems", "overpass.private.coffee", "photon.komoot.io",
-        "valhalla1.openstreetmap.de", "geocode.arcgis.com")
+        "valhalla1.openstreetmap.de", "geocode.arcgis.com", "raw.githubusercontent.com")
     private val skipHeaders = setOf("accept-encoding", "if-none-match", "if-modified-since", "range", "origin")
 
     // Android cũ gọi shouldInterceptRequest lần lượt trên MỘT luồng: nếu chờ mạng ở đó thì mọi ảnh bản đồ phải đứng chờ theo.
@@ -381,7 +381,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         lm.removeUpdates(listener)
         var any = false
         if (lm.allProviders.contains(LocationManager.GPS_PROVIDER)) {
-            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener); any = true
+            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 200L, 0f, listener); any = true
             if (!lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) toast("Hãy bật GPS (Vị trí) để dẫn đường")
         }
         if (lm.allProviders.contains(LocationManager.NETWORK_PROVIDER)) {

@@ -125,10 +125,10 @@ body.night #vBox{background:#202124}body.night #vText{color:#e8eaed}
 #zoomBox{position:absolute;right:70px;bottom:20px;z-index:900}
 #zoomBox button{display:block;width:52px;height:52px;border-radius:12px;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.25);font-size:28px;line-height:1;color:#202124}
 #zoomBox button+button{margin-top:8px}
-#btnBack,#btnLevel{position:absolute;z-index:950;border-radius:26px;box-shadow:0 2px 10px rgba(0,0,0,.35);font-weight:700;font-size:16px;padding:13px 18px}
+#btnBack,#btnLevel,#btnAlt{position:absolute;z-index:950;border-radius:26px;box-shadow:0 2px 10px rgba(0,0,0,.35);font-weight:700;font-size:16px;padding:13px 18px}
 #btnBack{left:50%;transform:translateX(-50%);bottom:110px;background:#1a73e8;color:#fff}
 #btnLevel{right:12px;top:150px;background:#fff;color:#1a73e8;font-size:14px;padding:11px 14px}
-#car{position:absolute;z-index:850;width:44px;height:44px;margin:-22px 0 0 -22px;pointer-events:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.4))}
+#car{position:absolute;z-index:850;width:64px;height:64px;margin:-32px 0 0 -32px;pointer-events:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.4))}
 #car svg{display:block;transition:transform 1s linear}
 #pick{position:absolute;top:0;right:0;bottom:0;left:0;z-index:3000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px}
 #pickBox{background:#fff;color:#202124;border-radius:18px;padding:16px;width:100%;max-width:460px;max-height:100%;overflow:auto}
@@ -136,8 +136,16 @@ body.night #vBox{background:#202124}body.night #vText{color:#e8eaed}
 #pickBox button{margin:4px;padding:12px 16px;border-radius:12px;background:#f1f3f4;font-size:17px;font-weight:600}
 #pickBox button.wide{display:block;width:calc(100% - 8px);text-align:left}
 #lim,#fLim{cursor:pointer}
-@media (orientation:landscape) and (min-width:700px){#btnBack{left:calc(50% + 210px);bottom:24px}#btnLevel{top:12px}}
-body.night #zoomBox button,body.night #btnLevel,body.night #pickBox{background:#303134;color:#e8eaed}body.night #pickBox button{background:#3c4043;color:#e8eaed}
+#btnAlt{right:12px;top:200px;background:#fff;color:#137333;font-size:14px;padding:11px 14px}
+#btnAlt.new{background:#137333;color:#fff}
+#banner.wrong{background:#c5221f}
+#signs{position:absolute;left:12px;bottom:125px;z-index:940;display:flex;pointer-events:none}
+#signs>div{width:62px;text-align:center;margin-right:8px;background:rgba(255,255,255,.94);border-radius:12px;padding:5px 3px 4px;box-shadow:0 1px 6px rgba(0,0,0,.35)}
+#signs svg{display:block;margin:0 auto;width:48px;height:48px}#signs small{display:block;font-size:12px;font-weight:700;color:#202124;line-height:15px}
+.up{display:inline-block;transform:rotate(var(--r,0deg))}.sgm svg{display:block;width:30px;height:30px}
+.altTip{white-space:nowrap}.altTip{font-size:14px;padding:4px 9px}
+@media (orientation:landscape) and (min-width:700px){#btnBack{left:calc(50% + 210px);bottom:24px}#btnLevel{top:12px}#btnAlt{top:12px;right:176px}#signs{bottom:112px}}
+body.night #zoomBox button,body.night #btnLevel,body.night #btnAlt,body.night #pickBox{background:#303134;color:#e8eaed}body.night #pickBox button{background:#3c4043;color:#e8eaed}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -174,7 +182,9 @@ body.night #zoomBox button,body.night #btnLevel,body.night #pickBox{background:#
 <div id="zoomBox"><button id="zIn">+</button><button id="zOut">−</button></div>
 <button id="btnBack" hidden>◎ Về vị trí xe</button>
 <button id="btnLevel" hidden>⇅ Trên cao / Dưới</button>
-<div id="car" hidden><svg viewBox="0 0 44 44" width="44" height="44"><circle cx="22" cy="22" r="19" fill="#1a73e8" stroke="#fff" stroke-width="4"/><path d="M22 8 L31 30 L22 25 L13 30 Z" fill="#fff"/></svg></div>
+<div id="car" hidden><svg viewBox="0 0 64 64" width="64" height="64"><path d="M32 30 L15 4 Q32 -5 49 4 Z" fill="#4285f4" opacity=".45"/><rect x="20" y="15" width="24" height="42" rx="9" fill="#1a73e8" stroke="#fff" stroke-width="2.5"/><path d="M24 29 Q32 23 40 29 L38.500 35 L25.500 35 Z" fill="#dbe9ff"/><path d="M26 49 L38 49 L39.500 53 Q32 55.500 24.500 53 Z" fill="#dbe9ff"/><rect x="25" y="37" width="14" height="10" rx="2" fill="#1558b0"/><rect x="22" y="16.500" width="5" height="3" rx="1.500" fill="#fff59d"/><rect x="37" y="16.500" width="5" height="3" rx="1.500" fill="#fff59d"/></svg></div>
+<div id="signs" hidden></div>
+<button id="btnAlt" hidden>🔀 Tuyến khác</button>
 <div id="pick" hidden><div id="pickBox"></div></div>
 
 <div id="sheet" class="card" hidden>
@@ -374,8 +384,7 @@ function applyNight() {
 }
 applyNight(); setInterval(applyNight, 60000);
 
-const meIcon = L.divIcon({className: 'me', iconSize: [26,26], iconAnchor: [13,13],
-  html: '<svg viewBox="0 0 26 26"><circle cx="13" cy="13" r="11" fill="#1a73e8" stroke="#fff" stroke-width="3"/><path d="M13 5 L18 17 L13 14.5 L8 17 Z" fill="#fff"/></svg>'});
+const meIcon = L.divIcon({className: 'me', iconSize: [44,44], iconAnchor: [22,22], html: '<svg viewBox="0 0 64 64" width="44" height="44"><path d="M32 30 L15 4 Q32 -5 49 4 Z" fill="#4285f4" opacity=".45"/><rect x="20" y="15" width="24" height="42" rx="9" fill="#1a73e8" stroke="#fff" stroke-width="2.5"/><path d="M24 29 Q32 23 40 29 L38.500 35 L25.500 35 Z" fill="#dbe9ff"/><path d="M26 49 L38 49 L39.500 53 Q32 55.500 24.500 53 Z" fill="#dbe9ff"/><rect x="25" y="37" width="14" height="10" rx="2" fill="#1558b0"/><rect x="22" y="16.500" width="5" height="3" rx="1.500" fill="#fff59d"/><rect x="37" y="16.500" width="5" height="3" rx="1.500" fill="#fff59d"/></svg>'});
 let meMarker = null, accCircle = null;
 const destMarker = L.marker([0,0], {draggable: true, autoPan: true, icon: L.divIcon({className: 'pin', html: '📍', iconSize: [30,30], iconAnchor: [15,28]})});
 const originMarker = L.marker([0,0], {icon: L.divIcon({className: 'pin', html: '🟢', iconSize: [30,30], iconAnchor: [15,15]})});
@@ -463,12 +472,12 @@ function showCar(on, x, y, deg) {
   const st = $('car').firstElementChild.style; st.webkitTransform = st.transform = `rotate(${S.carRot}deg)`;
 }
 // ll: vị trí sẽ tới sau ~1 giây; hdg: hướng xe; z: mức phóng; rotate: xoay cả bản đồ hay không
-function followView(ll, hdg, z) {
+function followView(ll, hdg, z, tilt) {
   if (S.touch || !S.follow) return; // đang chạm tay: không giành bản đồ với người dùng
   let off = L.point(0, 0);
   if (S.nav) {
     applyRot(true, S.headUp ? hdg : 0);
-    showCar(true, S.rotC[0], S.rotC[1], S.headUp ? 0 : hdg);
+    showCar(true, S.rotC[0], S.rotC[1], (S.headUp ? 0 : hdg) + (tilt || 0));
   } else {
     if (isLand()) off = L.point(210, 0);
     showCar(true, innerWidth / 2 + off.x, innerHeight / 2, hdg);
@@ -913,7 +922,7 @@ function prep(r) {
     idx = best; want += st.distance || 0;
     steps.push(Object.assign({}, st, {at: cum[best], text: instr(st), icon: arrow(st)}));
   }));
-  return {coords: c, cum, total: cum[cum.length-1], duration: r.duration, distance: r.distance, steps, sg: [], sgTo: 0, cams: []};
+  return {val: !!r.val, signs: [], coords: c, cum, total: cum[cum.length-1], duration: r.duration, distance: r.distance, steps, sg: [], sgTo: 0, cams: []};
 }
 
 // Chấm điểm tuyến: nhanh nhất, ngắn nhất, dễ đi nhất (ít chỗ rẽ), và tuyến đề xuất cân bằng cả ba
@@ -986,8 +995,117 @@ function prefetchAhead(r, i, along, zoom) {
 }
 function clearRoute() { S.layers.forEach(l => map.removeLayer(l)); S.layers = []; S.routes = []; }
 
+// Máy chủ Valhalla (dữ liệu OpenStreetMap cập nhật hằng ngày): trả nhiều tuyến, biết hướng xe, tôn trọng biển cấm rẽ / cấm quay đầu
+let valNext = 0;
+function valWait() { const t = Date.now(), at = Math.max(t, valNext); valNext = at + 1050; return new Promise(ok => setTimeout(ok, at - t)); } // máy chủ chung: tối đa 1 lần/giây
+async function valRoutes(from, to, hdg, opt, alternates, ms) {
+  await valWait();
+  const a = {lat: from[0], lon: from[1]}; if (hdg != null) { a.heading = Math.round(hdg + 360) % 360; a.heading_tolerance = 50; }
+  const q = {locations: [a, {lat: to[0], lon: to[1]}], costing: 'auto', costing_options: {auto: opt || {}}, format: 'osrm', shape_format: 'geojson'};
+  if (alternates) q.alternates = alternates;
+  const j = await (await fetchT(VALHALLA + 'route?json=' + encodeURIComponent(JSON.stringify(q)), ms || 9000)).json();
+  if (j.code !== 'Ok' || !j.routes || !j.routes.length) throw new Error(j.message || j.code || 'không có tuyến');
+  j.routes.forEach(r => { r.val = true; });
+  return j.routes;
+}
+const turnsFrom = (r, along) => r.steps.filter(st => st.at > along && TURN_TYPES.indexOf(st.maneuver.type) >= 0 && st.maneuver.modifier !== 'straight').length;
+// So hai tuyến: phần đi chung (0..1), chỗ tách nhau trên từng tuyến
+function overlap(a, b) {
+  const n = b.coords.length > 8000 ? 40 : 100; let same = 0, split = -1, splitB = 0;
+  for (let i = 0; i <= n; i++) {
+    const al = a.total * i / n, p = projFull(pointAt(a, al), b);
+    if (p.d < 35) { same++; if (split < 0) splitB = p.along; } else if (split < 0) split = al;
+  }
+  return {same: same / (n + 1), split: split < 0 ? a.total : split, splitB};
+}
+// Thêm tuyến phụ nếu đủ khác các tuyến đã có và không quá vòng. main: tuyến chính, along: xe đang ở đâu trên tuyến chính
+function addAlt(list, r, main, along, tMain, dMain) {
+  if ((r.duration + (r.leadT || 0)) > tMain * 1.8 + 120 || r.distance > dMain * 1.6 + 500) return false;
+  if (list.some(x => x !== main && overlap(r, x).same > .82)) return false;
+  const o = overlap(r, main); if (o.same > .85) return false;
+  r.split = o.split; r.splitMain = o.splitB;
+  list.push(r); return true;
+}
+const hasFast = r => r.steps.some(st => (st.intersections || []).some(x => (x.classes || []).indexOf('motorway') >= 0));
+// Xin thêm tuyến ngắn nhất, tuyến không cao tốc để luôn có phương án phụ
+async function moreRoutes(seq) {
+  const to = [S.dest.lat, S.dest.lng], main = S.routes[S.sel];
+  for (const opt of [{shortest: true}, {use_highways: 0, use_tolls: 0}]) {
+    if (S.routes.length >= 4 || seq !== routeSeq || !S.routes.length) return;
+    if (opt.use_tolls === 0 && !S.routes.some(hasFast)) return;
+    try {
+      const rs = await valRoutes(main.coords[0], to, null, opt, 0, 12000);
+      if (seq !== routeSeq) return;
+      const m = S.routes[S.rec] || S.routes[0], cur = S.routes[S.sel];
+      if (addAlt(S.routes, prep(rs[0]), m, 0, m.duration, m.distance)) {
+        rankRoutes(); if (!S.nav && !S.picked) S.sel = S.rec; else S.sel = S.routes.indexOf(cur);
+        matchCams(); matchSigns(); drawRoutes(false); if (!S.nav && !$('sheet').hidden) showSheet();
+      }
+    } catch (e) {}
+  }
+}
+// ===== Đang chạy: luôn có tuyến phụ phía trước, tính lại từ vị trí xe
+S.altT = 0; S.altAt = 0;
+function altTick(r, along, remain, remainT, now) {
+  if (S.sim || S.profile !== 'car' || !r.val) return;
+  // bỏ tuyến phụ đã đi quá chỗ tách
+  if (S.routes.length > 1 && S.routes.some(x => x !== r && x.splitMain != null && x.splitMain < along - 120)) {
+    S.routes = S.routes.filter(x => x === r || x.splitMain == null || x.splitMain >= along - 120); S.sel = S.routes.indexOf(r); drawRoutes(false);
+  }
+  $('btnAlt').textContent = S.routes.length > 1 ? `🔀 ${S.routes.length - 1} tuyến khác` : '🔀 Tuyến khác';
+  const wait = S.routes.length > 1 ? 150000 : 30000, go = S.routes.length > 1 ? 3000 : 400;
+  if (S.altBusy || S.off || remain < 1500 || now - S.altT < wait || Math.abs(along - S.altAt) < go) return;
+  refreshAlts(r, along, remain, remainT);
+}
+async function refreshAlts(r, along, remain, remainT) {
+  S.altBusy = true; S.altT = Date.now(); S.altAt = along;
+  const seq = routeSeq, lead = Math.min(remain / 3, Math.max(120, (S.speed || 0) * 9)), at = along + lead, from = pointAt(r, at), to = [S.dest.lat, S.dest.lng];
+  const hd = bearing(pointAt(r, at - 15), pointAt(r, at + 15)), leadT = remainT * lead / remain, list = [r];
+  const take = rs => rs.forEach(x => { const p = prep(x); p.leadT = leadT; p.fromMain = at; if (list.length < 4) addAlt(list, p, r, along, remainT, remain); });
+  try {
+    take(await valRoutes(from, to, hd, {}, 2, 12000));
+    if (list.length < 3 && seq === routeSeq) take(await valRoutes(from, to, hd, {shortest: true}, 0, 12000));
+  } catch (e) {}
+  S.altBusy = false;
+  if (seq !== routeSeq || !S.nav || S.routes[S.sel] !== r) return;
+  const old = S.routes.filter(x => x !== r && (x.splitMain == null || x.splitMain > along));
+  if (list.length === 1 && old.length) return; // chưa hỏi được: giữ tuyến phụ cũ
+  const mt = turnsFrom(r, along);
+  list.slice(1).forEach(x => {
+    x.diff = Math.round(x.duration + leadT - remainT); x.turns = turnsFrom(x, 0); x.tags = [];
+    if (x.diff < -45) x.tags.push('Nhanh hơn');
+    if (x.distance + lead < remain * .97) x.tags.push('Ngắn hơn');
+    if (x.turns < mt) x.tags.push('Dễ đi hơn');
+    if (!hasFast(x) && hasFast(r)) x.tags.push('Không cao tốc');
+  });
+  S.routes = list; S.sel = 0; matchCams(); matchSigns(); drawRoutes(false);
+  const best = list.slice(1).sort((a, b) => a.diff - b.diff)[0];
+  $('btnAlt').classList.toggle('new', !!best && best.diff < -120);
+  if (best && best.diff < -120 && best.diff < -remainT * .08 && Date.now() - (S.fastSaid || 0) > 600000) {
+    S.fastSaid = Date.now(); toast(`🔀 Có đường nhanh hơn ${fmtDur(-best.diff)}. Bấm "tuyến khác" để đổi`, 7000); say(`Có đường khác nhanh hơn ${fmtDur(-best.diff)}.`, true);
+  }
+}
+const altDiff = r => r.diff != null ? r.diff : r.duration - S.routes[S.sel].duration;
+const diffText = d => Math.abs(d) < 45 ? 'bằng giờ' : (d > 0 ? '+' : '−') + Math.max(1, Math.round(Math.abs(d) / 60)) + ' phút';
+function switchRoute(i, auto) {
+  const r = S.routes[i]; if (!r) return;
+  const list = S.routes.filter((x, k) => k === i); // tuyến phụ còn lại tính theo tuyến cũ nên bỏ, app xin lại ngay
+  routeSeq++; S.altBusy = false; S.routes = list; S.sel = 0; S.hintIdx = 0; S.nf = null; S.off = null; S.wrong = null; S.spoken = {}; S.altT = Date.now() - 27000; S.altAt = -1e9;
+  $('btnAlt').classList.remove('new'); drawRoutes(false); loadSpeeds(r, 0); prefetchRoute(r);
+  const left = r.duration * Math.max(0, 1 - projFull(S.me, r).along / r.total);
+  say((auto ? 'Bạn đã rời tuyến đang chọn. Đã chuyển sang tuyến phụ. ' : 'Đã chuyển sang tuyến khác. ') + fmtDur(left) + ' nữa đến nơi.'); toast('🔀 Đã chuyển sang tuyến khác');
+}
+$('btnAlt').onclick = () => {
+  const cur = S.routes[S.sel]; if (!cur) return;
+  const via = r => { const n = r.steps.filter(x => x.name && x.distance > 300).sort((a, b) => b.distance - a.distance).slice(0, 2).map(x => x.name); return n.length ? ' · qua ' + n.join(', ') : ''; };
+  const opts = S.routes.map((r, i) => i === S.sel ? null : [`${diffText(altDiff(r))} · ${fmtDist(r.distance)} · ${r.turns} chỗ rẽ${r.tags && r.tags.length ? ' · ' + r.tags.join(', ') : ''}${via(r)}`, () => { $('pick').hidden = true; switchRoute(i, false); }]).filter(Boolean);
+  if (!opts.length) { S.altT = 0; S.altAt = -1e9; toast('Đang tìm tuyến khác...'); if (S.nav && S.lastNav) refreshAlts.apply(null, S.lastNav); return; }
+  openPick('Chọn tuyến khác', `Tuyến đang đi: còn ${$('nTime').textContent}`, opts.concat([['Giữ tuyến đang đi', () => { $('pick').hidden = true; }]]), true);
+};
+
 let routeSeq = 0;
 async function fetchRoute(from, to, hdg) {
+  if (S.profile === 'car') { try { return await valRoutes(from, to, hdg, {}, 2, 9000); } catch (e) {} } // lỗi thì dùng máy chủ dự phòng bên dưới
   // đang chạy: báo hướng xe để máy chủ không vẽ tuyến ở chiều ngược lại của đường đôi
   const dir = hdg == null ? '' : `&bearings=${Math.round(hdg) % 360},50;`;
   const q = `${from[1]},${from[0]};${to[1]},${to[0]}?overview=full&geometries=geojson&steps=true&alternatives=3`;
@@ -1011,17 +1129,21 @@ async function route(keepNav = false, at) {
   try {
     const seq = ++routeSeq, rs = await fetchRoute(from, [S.dest.lat, S.dest.lng], !S.origin && (S.speed || 0) > 2.5 ? S.heading : null);
     if (seq !== routeSeq) return; // đã có yêu cầu mới hơn
-    S.rrSaid = 0;
+    S.rrSaid = 0; S.offMsg = false;
     clearRoute();
-    S.routes = rs.map(prep); rankRoutes(); S.sel = S.rec;
+    S.routes = rs.map(prep); rankRoutes(); S.sel = S.rec; S.picked = false; S.altT = Date.now(); S.altAt = 0; S.altBusy = false;
+    { const m = S.routes[S.sel]; S.routes = S.routes.filter(x => x === m || (x.duration < m.duration * 1.8 + 120 && overlap(x, m).same < .9)); rankRoutes(); S.sel = S.routes.indexOf(m);
+      S.routes.forEach(x => { if (x !== m) { const o = overlap(x, m); x.split = o.split; x.splitMain = o.splitB; } }); }
     if (S.origin) originMarker.setLatLng(from).addTo(map); else map.removeLayer(originMarker);
     drawRoutes(!keepNav && !S.keepView); S.keepView = false;
-    if (keepNav) matchCams(); else loadCams();
+    matchSigns(); if (keepNav) matchCams(); else loadCams();
+    if (S.routes[S.sel].val) moreRoutes(seq);
     prefetchRoute(S.routes[S.sel]);
     loadSpeeds(S.routes[S.sel], 0);
-    if (keepNav) { S.hintIdx = 0; S.spoken = {}; S.nf = null; S.off = null; if (S.nav) { toast('✅ Đã có đường mới'); say('Đã tìm được đường mới. ' + fmtDur(S.routes[S.sel].duration) + ' nữa đến nơi.', true); } }
+    if (keepNav) { S.hintIdx = 0; S.spoken = {}; S.nf = null; S.off = null; if (S.nav) { const n = S.routes.length - 1; toast('✅ Đã có đường mới' + (n ? ` và ${n} tuyến khác` : ''), 4000); say('Đã có đường mới. ' + fmtDur(S.routes[S.sel].duration) + ' nữa đến nơi.', true); } }
     else showSheet();
   } catch (e) {
+    if (keepNav) S.lastReroute = Date.now() - 4000; // mất mạng: thử lại sớm
     toast('Không tìm được đường: ' + (e.message || 'lỗi mạng'), 4000);
   }
 }
@@ -1030,11 +1152,12 @@ function drawRoutes(fit) {
   S.layers.forEach(l => map.removeLayer(l)); S.layers = [];
   S.routes.forEach((r, i) => {
     if (i === S.sel) return;
-    if (S.nav) return;
-    const l = L.polyline(r.coords, {color: '#9aa0a6', weight: 7, opacity: .9}).addTo(map);
-    const diff = Math.round((r.duration - S.routes[S.sel].duration) / 60);
-    l.bindTooltip(`${fmtDur(r.duration)}${diff ? (diff > 0 ? ' (+' + diff + ' ph)' : ' (' + diff + ' ph)') : ''}`, {permanent: true, direction: 'center', className: 'altTip'});
-    l.on('click', ev => { L.DomEvent.stop(ev); S.sel = i; drawRoutes(false); showSheet(); });
+    const l = L.polyline(r.coords, {color: S.nav ? '#5f6368' : '#9aa0a6', weight: S.nav ? 8 : 7, opacity: S.nav ? .75 : .9}).addTo(map);
+    const tap = ev => { L.DomEvent.stop(ev); if (S.nav) { switchRoute(i, false); return; } S.sel = i; S.picked = true; drawRoutes(false); showSheet(); };
+    const tag = (r.tags || []).filter(t => t.indexOf('Đề xuất') < 0)[0], html = `${S.nav ? '' : fmtDur(r.duration) + ' · '}${diffText(altDiff(r))}${tag ? ' · ' + tag : ''}`;
+    const at = S.nav && r.split != null ? Math.min(r.total * .9, r.split + Math.min(160, (r.total - r.split) / 3)) : r.split != null ? (r.split + r.total) / 2 : r.total / 2; // nhãn đặt ngay sau chỗ tách
+    const tip = L.marker(pointAt(r, at), {icon: L.divIcon({className: '', iconSize: [0, 0], html: `<div class="altTip" style="position:absolute;transform:translate(-50%,-50%) rotate(var(--r,0deg))">${html}</div>`}), zIndexOffset: 500}).addTo(map);
+    l.on('click', tap); tip.on('click', tap); S.layers.push(tip);
     S.layers.push(l);
   });
   const r = S.routes[S.sel];
@@ -1052,7 +1175,7 @@ function showSheet() {
     b.className = i === S.sel ? 'on' : '';
     b.innerHTML = `<b>${fmtDur(r.duration)}</b><span>${fmtDist(r.distance)} · ${r.turns} chỗ rẽ</span>` +
       (r.tags.length ? `<i class="tags">${r.tags.map(t => `<em class="${t === '⭐ Đề xuất' ? 'rec' : ''}">${t}</em>`).join('')}</i>` : '');
-    b.onclick = () => { S.sel = i; drawRoutes(false); showSheet(); };
+    b.onclick = () => { S.sel = i; S.picked = true; drawRoutes(false); showSheet(); };
     alts.appendChild(b);
   });
   const r = S.routes[S.sel];
@@ -1080,7 +1203,7 @@ function applyRot(on, hdg) {
   const el = map.getContainer();
   if (!on) {
     if (S.rotOn) {
-      S.rotOn = false; S.rot = 0; S.rotPrev = 0;
+      S.rotOn = false; S.rot = 0; S.rotPrev = 0; el.style.removeProperty('--r');
       ['width', 'height', 'left', 'top', 'right', 'bottom', 'transform', 'transition', 'webkitTransform'].forEach(k => { el.style[k] = ''; });
       map.invalidateSize({pan: false});
     }
@@ -1100,7 +1223,7 @@ function applyRot(on, hdg) {
   const h = hdg || 0, d = angDiff(h, S.rotPrev);
   if (Math.abs(d) < 1.5) return;
   S.rotPrev = h; S.rot += d;
-  el.style.webkitTransform = el.style.transform = `rotate(${-S.rot}deg)`;
+  el.style.webkitTransform = el.style.transform = `rotate(${-S.rot}deg)`; el.style.setProperty('--r', S.rot + 'deg');
 }
 
 /* ============ GIỚI HẠN TỐC ĐỘ ============ */
@@ -1268,7 +1391,7 @@ S.free = false;
 function freeUpdate() {
   const moving = (S.speed || 0) > 2.5; // > 9 km/h
   const show = moving && !S.nav && $('sheet').hidden && (S.profile === 'car' || S.profile === 'moto');
-  if (!show) { if ($('sheet').hidden === false || S.nav) showCar(false); if (S.free && (S.speed || 0) < 0.5) { S.freeStill = (S.freeStill || 0) + 1; if (S.freeStill > 60) { S.free = false; $('freeBar').hidden = true; } } return; }
+  if (!show) { if ($('sheet').hidden === false || S.nav) showCar(false); if (S.free && (S.speed || 0) < 0.5) { S.freeStill = (S.freeStill || 0) + 1; if (S.freeStill > 60) { S.free = false; $('freeBar').hidden = true; showSigns([]); markSigns([]); } } return; }
   S.freeStill = 0;
   if (!S.free) { S.free = true; S.limShown = undefined; $('freeBar').hidden = false; }
   const kmh = Math.round(S.speed * 3.6);
@@ -1312,8 +1435,104 @@ function freeUpdate() {
   }
   // Quên các camera đã đi qua lâu (để lần sau đi lại vẫn được báo)
   Object.keys(S.spokenCam).forEach(k => { if (Date.now() - S.spokenCam[k] > 10 * 60000) delete S.spokenCam[k]; });
+  const fs = freeSigns(); showSigns(fs.slice(0, 4)); markSigns(fs); { const sv = signVoice(fs); if (sv) msg = msg ? msg + '. ' + sv : sv; }
   if (over && sure && Date.now() - (S.lastOver || 0) > 30000) { S.lastOver = Date.now(); beep(); msg = `Bạn đang chạy quá tốc độ. Tối đa ${lim} ki lô mét một giờ`; }
   if (msg) say(msg, true);
+}
+
+/* ============ BIỂN BÁO: cấm rẽ, cấm quay đầu, đường sắt cắt ngang... ============ */
+// Dữ liệu toàn quốc đóng sẵn trong app (chạy cả khi mất mạng), mỗi lần mở app thử tải bản mới hơn. [vĩ, kinh, loại, hướng xe tới, ghi chú]
+S.sgn = {}; S.sgnDate = ''; S.spokenSign = {};
+const SIGN = {L: 'cấm rẽ trái', R: 'cấm rẽ phải', U: 'cấm quay đầu', S: 'cấm đi thẳng', oS: 'chỉ được đi thẳng', oL: 'chỉ được rẽ trái', oR: 'chỉ được rẽ phải', E: 'cấm đi ngược chiều', O: 'cấm vượt', K: 'cấm dừng, đỗ xe',
+  X: 'đường sắt cắt ngang', T: 'trạm thu phí', B: 'gờ giảm tốc', P: 'biển dừng lại', H: 'hạn chế chiều cao', W: 'hạn chế tải trọng'};
+const AR = {L: 'M29 36 V24 Q29 19 24 19 H17 M21 13 L15 19 L21 25', R: 'M19 36 V24 Q19 19 24 19 H31 M27 13 L33 19 L27 25', U: 'M31 36 V21 A6.500 6.500 0 0 0 18 21 V31 M13 26 L18 32 L23 26', S: 'M24 37 V13 M17 20 L24 12 L31 20'};
+function signSvg(k, v) {
+  const ring = x => `<circle cx="24" cy="24" r="20.500" fill="#fff" stroke="#d71920" stroke-width="5"/>${x}`, arrow = (a, c) => `<path d="${AR[a]}" fill="none" stroke="${c}" stroke-width="4" stroke-linejoin="round"/>`, slash = '<path d="M10 10 L38 38" stroke="#d71920" stroke-width="4"/>';
+  const tri = x => `<path d="M24 4 L45 42 H3 Z" fill="#ffd400" stroke="#d71920" stroke-width="4" stroke-linejoin="round"/>${x}`, txt = (t, z, c) => `<text x="24" y="${24 + z * .36}" font-size="${z}" font-weight="800" text-anchor="middle" fill="${c || '#000'}" font-family="sans-serif">${t}</text>`;
+  const m = {L: () => ring(arrow('L', '#000') + slash), R: () => ring(arrow('R', '#000') + slash), U: () => ring(arrow('U', '#000') + slash), S: () => ring(arrow('S', '#000') + slash),
+    oS: () => '<circle cx="24" cy="24" r="22" fill="#0a5cb8"/>' + arrow('S', '#fff'), oL: () => '<circle cx="24" cy="24" r="22" fill="#0a5cb8"/>' + arrow('L', '#fff'), oR: () => '<circle cx="24" cy="24" r="22" fill="#0a5cb8"/>' + arrow('R', '#fff'),
+    E: () => '<circle cx="24" cy="24" r="22" fill="#d71920"/><rect x="10" y="20" width="28" height="8" fill="#fff"/>', O: () => ring('<rect x="12" y="19" width="10" height="13" rx="3" fill="#d71920"/><rect x="26" y="19" width="10" height="13" rx="3"/>'),
+    K: () => '<circle cx="24" cy="24" r="20.500" fill="#0a5cb8" stroke="#d71920" stroke-width="5"/><path d="M10 10 L38 38 M38 10 L10 38" stroke="#d71920" stroke-width="4"/>',
+    X: () => tri('<path d="M15 24 V38 M21 24 V38 M27 24 V38 M33 24 V38 M12 28 H36 M12 34 H36" stroke="#000" stroke-width="2.500"/>'), B: () => tri('<path d="M11 36 Q17 25 23 36 Q29 25 36 36 Z"/>'),
+    T: () => '<rect x="2" y="8" width="44" height="32" rx="4" fill="#0a5cb8"/>' + txt('THU', 13, '#fff').replace(/y="[\d.]+"/, 'y="22"') + txt('PHÍ', 13, '#fff').replace(/y="[\d.]+"/, 'y="36"'),
+    P: () => '<path d="M15 3 H33 L45 15 V33 L33 45 H15 L3 33 V15 Z" fill="#d71920"/>' + txt('STOP', 14, '#fff'), H: () => ring(txt(v + 'm', 13)), W: () => ring(txt(v + 't', 14)), V: () => ring(txt(v, v > 99 ? 16 : 20))};
+  return `<svg viewBox="0 0 48 48">${m[k] ? m[k]() : ''}</svg>`;
+}
+const cell = (a, b) => Math.floor(a * 100) + '_' + Math.floor(b * 100);
+function useSigns(d) {
+  if (!d || !d.s || d.s.length < 500 || (S.sgnDate && d.date <= S.sgnDate)) return;
+  const G = {};
+  d.s.forEach(x => {
+    if ((x[2] === 'H' && +x[4] > 3) || (x[2] === 'W' && +x[4] > 3)) return; // không ảnh hưởng xe con
+    const o = {ll: [x[0] / 1e5, x[1] / 1e5], k: x[2], b: x[3], v: x[4] || ''}, c = cell(o.ll[0], o.ll[1]); (G[c] = G[c] || []).push(o);
+  });
+  S.sgn = G; S.sgnDate = d.date; matchSigns();
+}
+fetch('signs_vn.json').then(r => r.json()).then(useSigns).catch(() => {}).then(() => new Promise(ok => setTimeout(ok, 8000)))
+  .then(() => fetchT('https://raw.githubusercontent.com/trantuyennb-ops/D-n-ng-vi-t/main/app/src/main/assets/signs_vn.json', 60000)).then(r => r.ok ? r.json() : null).then(useSigns).catch(() => {});
+// Gắn biển vào tuyến: đúng đường, đúng chiều xe chạy
+function matchSigns() {
+  S.routes.forEach(r => {
+    if (r.sgnDate === S.sgnDate) return;
+    r.sgnDate = S.sgnDate; r.signs = [];
+    const c = r.coords, seen = [];
+    for (let i = 0; i < c.length - 1; i++) {
+      const seg = r.cum[i+1] - r.cum[i], n = Math.ceil(seg / 800) || 1, cs = {};
+      for (let q = 0; q <= n; q++) { const a = c[i][0] + (c[i+1][0] - c[i][0]) * q / n, b = c[i][1] + (c[i+1][1] - c[i][1]) * q / n; cs[cell(a, b)] = cs[cell(a + .0002, b + .0002)] = cs[cell(a - .0002, b - .0002)] = 1; }
+      const kx = Math.cos(toRad(c[i][0])) * 111320, ky = 110540, dx = (c[i+1][1] - c[i][1]) * kx, dy = (c[i+1][0] - c[i][0]) * ky, L2 = dx * dx + dy * dy; if (!L2) continue;
+      Object.keys(cs).forEach(k => (S.sgn[k] || []).forEach(o => {
+        const px = (o.ll[1] - c[i][1]) * kx, py = (o.ll[0] - c[i][0]) * ky, t = Math.max(0, Math.min(1, (px * dx + py * dy) / L2)), d = Math.sqrt((px - t * dx) * (px - t * dx) + (py - t * dy) * (py - t * dy));
+        if (d > 12) return;
+        const along = r.cum[i] + t * seg;
+        if (o.b >= 0) { // hướng xe NGAY TRƯỚC biển (tại nút giao tuyến có thể đã rẽ)
+          const fwd = o.k === 'H' || o.k === 'W' || o.k === 'O', a = pointAt(r, fwd ? along + 2 : Math.max(0, along - 28)), b = pointAt(r, fwd ? along + 25 : Math.max(0, along - 2));
+          if (hav(a, b) < 4 || Math.abs(angDiff(bearing(a, b), o.b)) > 38) return;
+        }
+        if (seen.some(x => x.k === o.k && Math.abs(x.along - along) < 60)) return; // một biển ghi nhiều lần
+        const g = {k: o.k, v: o.v, ll: o.ll, along}; seen.push(g); if (seen.length > 40) seen.shift(); r.signs.push(g);
+      }));
+    }
+    r.signs.sort((a, b) => a.along - b.along);
+  });
+}
+const signLayer = L.layerGroup().addTo(map);
+let signKey = '', signMk = '';
+// list: [{k, v, d (mét tới biển), ll}]
+function showSigns(list) {
+  const key = list.map(x => x.k + x.v + fmtDist(x.d)).join('|');
+  if (key === signKey) return; signKey = key;
+  const el = $('signs'); el.hidden = !list.length;
+  el.innerHTML = list.map(x => `<div>${signSvg(x.k, x.v)}<small>${fmtDist(x.d)}</small></div>`).join('');
+}
+function markSigns(list) {
+  const key = list.map(x => x.k + x.ll).join('|'); if (key === signMk) return; signMk = key;
+  signLayer.clearLayers();
+  list.forEach((x, i) => L.marker(x.ll, {interactive: false, zIndexOffset: 300, icon: L.divIcon({className: 'sgm', iconSize: [30, 30], iconAnchor: [15 - (i % 2) * 22, 34], html: `<div class="up">${signSvg(x.k, x.v)}</div>`})}).addTo(signLayer));
+}
+// Đọc biển sắp tới: mỗi biển một lần; cùng loại cách nhau ít nhất 40 giây để không đọc liên tục trong phố
+function signVoice(list) {
+  const now = Date.now(), near = Math.max(120, (S.speed || 0) * 14); let out = '';
+  const say1 = list.filter(x => x.k !== 'B' && x.k !== 'V' && x.d < near && x.d > 15 && !S.spokenSign[x.k + x.ll] && now - (S.spokenSign[x.k] || 0) > 40000).slice(0, 2);
+  say1.forEach(x => { S.spokenSign[x.k + x.ll] = S.spokenSign[x.k] = now; });
+  if (say1.length) out = 'Phía trước ' + say1.map(x => SIGN[x.k] + (x.k === 'H' ? ` ${x.v.replace('.', ' phẩy ')} mét` : x.k === 'W' ? ` ${x.v.replace('.', ' phẩy ')} tấn` : '')).join(', ');
+  return out;
+}
+function routeSigns(r, along, ci) {
+  const look = Math.max(300, (S.speed || 0) * 20), out = r.signs.filter(x => x.along > along - 5 && x.along < along + look).map(x => ({k: x.k, v: x.v, ll: x.ll, d: Math.max(0, x.along - along)}));
+  // biển tốc độ sắp đổi (chỉ khi bản đồ ghi rõ số)
+  const cur = limitOf(r.sg[ci]);
+  for (let i = ci + 1; i < r.coords.length - 1 && r.cum[i] < along + look; i++) { const l = limitOf(r.sg[i]); if (l.exact && l.lim !== cur.lim && r.cum[Math.min(r.cum.length - 1, i + 1)] - r.cum[i] > 0) { out.push({k: 'V', v: l.lim, ll: r.coords[i], d: Math.max(0, r.cum[i] - along)}); break; } }
+  return out.sort((a, b) => a.d - b.d);
+}
+function freeSigns() { // không dẫn đường hoặc đang đi ngoài tuyến: lấy biển ngay phía trước theo hướng xe
+  const out = [], look = Math.max(250, (S.speed || 0) * 16), n = Math.ceil(look / 900);
+  for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) (S.sgn[cell(S.me[0] + i * .01, S.me[1] + j * .01)] || []).forEach(o => {
+    const d = hav(S.me, o.ll); if (d > look || d < 5) return;
+    const df = angDiff(bearing(S.me, o.ll), S.heading); if (Math.abs(df) > 60 || d * Math.sin(toRad(Math.abs(df))) > 14) return;
+    if (o.b >= 0 && Math.abs(angDiff(o.b, S.heading)) > 35) return;
+    if (!out.some(x => x.k === o.k)) out.push({k: o.k, v: o.v, ll: o.ll, d});
+  });
+  return out.sort((a, b) => a.d - b.d);
 }
 
 /* ============ CAMERA GIAO THÔNG ============ */
@@ -1461,7 +1680,7 @@ function startNav(sim) {
 }
 function beginNav(sim) {
   S.nav = true; S.follow = true; S.hintIdx = 0; S.spoken = {}; S.offCount = 0; S.spokenCam = {}; S.limShown = undefined; S.areaAt = null; S.nf = null; S.off = null; S.wrong = null; S.zoomNow = null; S.userZoom = null; S.fresh = true; S.free = false; $('freeBar').hidden = true;
-  $('btnCam').hidden = false;
+  $('btnCam').hidden = false; S.offMsg = false; S.altT = Date.now(); S.altAt = 0; $('btnAlt').hidden = S.profile !== 'car'; $('btnAlt').classList.remove('new'); S.spokenSign = {};
   $('top').hidden = true; $('sheet').hidden = true; $('banner').hidden = false; $('navbar').hidden = false;
   setFollow(true); $('btnLevel').hidden = S.profile === 'foot' || S.profile === 'bike'; destMarker.dragging && destMarker.dragging.disable();
   map.closePopup(); drawRoutes(false);
@@ -1472,7 +1691,7 @@ function beginNav(sim) {
   if (sim) startSim(); else if (S.me) navUpdate();
 }
 function stopNav(msg) {
-  S.nav = false; stopSim(); showCar(false); S.userZoom = null; $('btnBack').hidden = true; $('btnLevel').hidden = true; destMarker.dragging && destMarker.dragging.enable();
+  S.nav = false; stopSim(); showCar(false); S.userZoom = null; $('btnBack').hidden = true; $('btnLevel').hidden = true; $('btnAlt').hidden = true; $('banner').classList.remove('wrong'); showSigns([]); markSigns([]); destMarker.dragging && destMarker.dragging.enable();
   applyRot(false);
   $('top').hidden = false; $('banner').hidden = true; $('navbar').hidden = true; $('btnCam').hidden = true; $('camBadge').hidden = true;
   if (window.Android) Android.keepScreen(false);
@@ -1539,31 +1758,34 @@ function trackAlong(pr, r) {
   return F.along;
 }
 // Mất mạng thì app thử lại nhiều lần, nhưng chỉ đọc một lần mỗi 90 giây
-function sayReroute() { if (Date.now() - (S.rrSaid || 0) > 90000) { S.rrSaid = Date.now(); say('Đang tìm đường mới.'); } }
+function wrongWay() {
+  S.offMsg = true; toast('⚠ Bạn đã đi sai tuyến, đang tìm đường khác...', 4000);
+  if (Date.now() - (S.rrSaid || 0) > 90000) { S.rrSaid = Date.now(); beep(); say('Bạn đã đi sai tuyến. Đang tìm đường khác.'); }
+}
+function offAngle(r, along) { // góc lệch nhỏ nhất giữa hướng xe và hướng tuyến quanh vị trí xe (để ôm cua đúng tuyến không bị coi là sai)
+  let m = 180;
+  for (let d = -40; d <= 60; d += 20) { const a = Math.max(0, along + d - 8), b = Math.min(r.total, along + d + 8); if (b - a > 6) m = Math.min(m, Math.abs(angDiff(bearing(pointAt(r, a), pointAt(r, b)), S.heading))); }
+  return m;
+}
 function navUpdate() {
   const r = S.routes[S.sel];
   if (!r || !S.me) return;
   const pr = project(S.me, r), now = Date.now();
   S.hintIdx = pr.i;
-  const off = pr.d > Math.max(OFF_ROUTE_M[S.profile], Math.min(80, S.acc * 1.5));
-  // Chỉ coi là đi sai khi lệch liên tục ít nhất 3 giây VÀ đã chạy thêm 25 m, để GPS nhiễu không làm đổi tuyến
+  const spd = S.speed || 0;
+  // Rẽ khác hướng tuyến: hướng xe lệch hẳn hướng đường và đã rời tim đường -> nhận ra trong khoảng 2 giây, không chờ lệch xa
+  const turned = !S.sim && spd > 3 && S.acc < 40 && pr.d > Math.max(15, S.acc * .9) && offAngle(r, pr.along) > 38;
+  const off = turned || pr.d > Math.max(OFF_ROUTE_M[S.profile], Math.min(80, S.acc * 1.5));
   if (!S.sim && off && S.acc < 60) {
     if (!S.off) S.off = {t: now, ll: S.me, n: 0};
     S.off.n++;
-    if (S.off.n >= 3 && now - S.off.t >= 3000 && hav(S.off.ll, S.me) > 25 && now - S.lastReroute > 12000) {
-      S.lastReroute = now; S.off = null;
-      const alt = S.routes.findIndex((rr, idx) => idx !== S.sel && projFull(S.me, rr).d < 20 && Math.abs(angDiff(routeBearing(rr, projFull(S.me, rr).along), S.heading)) < 45);
-      if (alt >= 0) {
-        S.sel = alt; S.hintIdx = 0; S.nf = null; S.spoken = {}; drawRoutes(false); loadSpeeds(S.routes[alt], 0);
-        const left = S.routes[alt].duration * (1 - projFull(S.me, S.routes[alt]).along / S.routes[alt].total);
-        say('Đã chuyển sang tuyến khác. ' + fmtDur(left) + ' nữa đến nơi.'); toast('↪ Đã chuyển sang tuyến khác');
-        return;
-      }
-      sayReroute(); toast('Đang tìm đường mới...');
-      S.origin = null; route(true);
-      return;
+    if (S.off.n >= (turned ? 2 : 3) && now - S.off.t >= (turned ? 900 : 2000) && hav(S.off.ll, S.me) > (turned ? 6 : 18) && now - S.lastReroute > 7000) {
+      S.lastReroute = now; S.off.told = true;
+      const alt = S.routes.findIndex((rr, idx) => { if (idx === S.sel) return false; const q = projFull(S.me, rr); return q.d < 20 && Math.abs(angDiff(routeBearing(rr, q.along), S.heading)) < 40; });
+      if (alt >= 0) { beep(); switchRoute(alt, true); return; }
+      wrongWay(); S.origin = null; route(true);
     }
-  } else if (!off) S.off = null;
+  } else if (!off) { if (S.off && S.off.told && S.offMsg) { S.offMsg = false; routeSeq++; toast('✅ Đã trở lại đúng tuyến'); } S.off = null; }
 
   const along = off ? (S.nf && S.nf.r === r ? S.nf.along : pr.along) : trackAlong(pr, r);
   const rb = routeBearing(r, along);
@@ -1571,7 +1793,7 @@ function navUpdate() {
   if (!S.sim && !off && (S.speed || 0) > 3 && Math.abs(angDiff(rb, S.heading)) > 120) {
     if (!S.wrong) S.wrong = {t: now, ll: S.me};
     if (now - S.wrong.t > 5000 && hav(S.wrong.ll, S.me) > 40 && now - S.lastReroute > 12000) {
-      S.lastReroute = now; S.wrong = null; S.origin = null; sayReroute(); route(true); return;
+      S.lastReroute = now; S.wrong = null; S.origin = null; wrongWay(); route(true); return;
     }
   } else S.wrong = null;
 
@@ -1595,11 +1817,17 @@ function navUpdate() {
   for (let q = k + 1; q < r.steps.length; q++) remainT += r.steps[q].duration || 0;
 
   // Giao diện
+  altTick(r, along, remain, remainT, now); S.lastNav = [r, along, remain, remainT];
+  $('banner').classList.toggle('wrong', !!S.offMsg);
+  if (S.offMsg) { // chưa có đường mới: báo đỏ, không hiện chỉ dẫn cũ nữa
+    $('bIcon').textContent = '⚠'; $('bDist').textContent = 'Đi sai tuyến'; $('bText').textContent = `Đang tìm đường khác · tuyến cũ cách ${fmtDist(pr.d)}`; $('bThen').style.display = 'none';
+  } else {
   $('bIcon').textContent = next.icon;
   $('bDist').textContent = fmtNav(dNext);
   $('bText').textContent = next.text;
   if (after && after.at - next.at < 150) { $('bThen').style.display = 'block'; $('bThen').textContent = `Sau đó ${after.icon} ${after.text}`; }
   else $('bThen').style.display = 'none';
+  }
   $('nTime').textContent = fmtDur(remainT);
   $('nSub').textContent = `${fmtDist(remain)} · Đến lúc ${fmtClock(new Date(Date.now() + remainT * 1000))}`;
   const kmh = Math.round((S.speed || 0) * 3.6);
@@ -1642,7 +1870,7 @@ function navUpdate() {
   const far = fast ? 800 : (S.profile === 'foot' ? 120 : 400);
   const near = fast ? 250 : (S.profile === 'foot' ? 40 : 120);
   const close = fast ? 60 : (S.profile === 'foot' ? 12 : 30);
-  if (next.maneuver.type === 'arrive') {
+  if (off) { /* ngoài tuyến: không đọc chỉ dẫn cũ */ } else if (next.maneuver.type === 'arrive') {
     if (dNext <= far && dNext > near && !sp.far) { sp.far = 1; say(`Sau ${speakDist(dNext)}, bạn sẽ đến nơi`); }
     if (remain < (S.profile === 'foot' ? 15 : 25)) { say(next.text); stopNav('🏁 Bạn đã đến nơi!'); return; }
   } else {
@@ -1652,7 +1880,10 @@ function navUpdate() {
     else if (dNext <= near && dNext > close && !sp.near) { sp.near = 1; sp.far = 1; say(`Sau ${speakDist(dNext)}, ${low(next.text)}${thenTxt}`); }
     else if (dNext <= close && !sp.now) { sp.now = sp.near = sp.far = 1; say(next.text); }
   }
+  const sl = S.profile === 'foot' || S.profile === 'bike' ? [] : off ? freeSigns() : routeSigns(r, along, ci), sgMsg = signVoice(sl);
+  showSigns(sl.slice(0, 4)); markSigns(sl);
   if (camMsg) say(camMsg, true);
+  if (sgMsg) say(sgMsg, true);
   if (limMsg) say(limMsg, true);
 
   // Màn hình bám theo xe: trên tuyến thì đặt xe đúng lên đường và xoay theo hướng đường, nên không lắc theo nhiễu GPS
@@ -1667,7 +1898,10 @@ function navUpdate() {
     else if (++S.zoomCandN >= 4 && now - S.zoomT > 8000) { S.zoomNow = want; S.zoomCand = null; S.zoomT = now; }
     const z = S.userZoom || S.zoomNow;
     prefetchAhead(r, ci, along, z);
-    followView(ll, hd, z);
+    // Xe bẻ lái khác hướng đường: hình xe quay ngay theo hướng thật để dễ hình dung
+    const tilt = !off && !S.sim && v > 3 ? angDiff(S.heading, routeBearing(r, along)) : 0;
+    S.tiltN = Math.abs(tilt) > 28 && offAngle(r, along) > 28 ? (S.tiltN || 0) + 1 : 0;
+    followView(ll, hd, z, S.tiltN >= 2 ? tilt : 0);
   }
 }
 function fmtNav(m) { return m >= 1000 || m < 100 ? fmtDist(m) : m < 300 ? Math.round(m / 10) * 10 + ' m' : Math.round(m / 50) * 50 >= 1000 ? '1,0 km' : Math.round(m / 50) * 50 + ' m'; }
@@ -1718,6 +1952,8 @@ async function runDiag() {
   const m = navigator.userAgent.match(/Chrome\/([\d.]+)/);
   diagAdd('Trình duyệt nội bộ (WebView): ' + (m ? 'Chrome ' + m[1] : navigator.userAgent));
   diagAdd(`Camera: ${S.baseCams.length} đóng sẵn + ${S.osmCams.length} tải theo tuyến + ${userCams().length} bạn đánh dấu`);
+  diagAdd(`Biển báo: dữ liệu ngày ${S.sgnDate || '?'}`);
+  fetchT(VALHALLA + 'status', 12000).then(r => r.json()).then(j => diagAdd('Dữ liệu đường: cập nhật ngày ' + new Date(j.tileset_last_modified * 1000).toLocaleDateString('vi-VN'))).catch(() => {});
   diagAdd('Vị trí: ' + (S.me ? `✅ ${S.me[0].toFixed(5)}, ${S.me[1].toFixed(5)} (sai số ${Math.round(S.acc)} m)` : '❌ chưa có tín hiệu GPS'));
   diagAdd('\n— Kết nối từ giao diện app —');
   for (const [name, url] of DIAG_URLS) {

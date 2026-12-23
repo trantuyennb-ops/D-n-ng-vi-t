@@ -15,6 +15,9 @@ def mk(xy, steps, dur):
 MAIN = mk(XY, [('depart', 'straight', 'Phố A', (0, 0), 400), ('new name', 'straight', 'Phố B', (400, 0), 200), ('continue', 'straight', 'Phố C', (600, 0), 300), ('turn', 'left', 'Phố D', (900, 0), 700), ('turn', 'right', 'Phố E', (900, 700), 600), ('arrive', 'right', 'Phố E', (1500, 700), 0)], 200)
 req = []
 def route_json(): return MAIN
+ALT = []  # tuyến phụ trả kèm
+def val_route(j): return {'code': 'Ok', 'routes': MAIN['routes'] + (ALT if j.get('alternates') else [])}
+async def cnt(pg): return await pg.evaluate('__rt.length')
 _h = handle
 async def handle(route):
     if 'routing' in route.request.url: req.append(route.request.url)
@@ -37,7 +40,7 @@ def flips(v, eps): # số lần đổi chiều qua lại
 async def new(b, **k):
     ctx = await b.new_context(viewport={'width': 1024, 'height': 520}, has_touch=True, user_agent='Mozilla/5.0 (Linux; Android 6.0) AppleWebKit/537.36 Chrome/57.0.2987.132 Safari/537.36', **k)
     await ctx.route('**/*', handle); pg = await ctx.new_page(); pg.errs = []; pg.on('pageerror', lambda e: pg.errs.append(str(e)))
-    await pg.goto(URL); await pg.evaluate("isNight = () => false; applyNight(); window.__s = []; window.say = t => { if (t) __s.push(t); };"); return pg
+    await pg.goto(URL); await pg.evaluate("isNight = () => false; applyNight(); window.__s = []; window.__rt = []; { const o = route; route = (...a) => { if (S.nav) __rt.push([a[1] || S.me, S.heading]); return o(...a); }; } window.say = t => { if (t) __s.push(t); };"); return pg
 async def start(pg):
     await fix(pg, (0, 0), 0, 90); await pg.evaluate("setDest({lat:%f, lng:%f, name:'Đích'})" % P(1500, 700)); await pg.wait_for_selector('#sheet:not([hidden])'); await pg.wait_for_timeout(700); await pg.evaluate("beginNav(false)")
 async def main():
@@ -45,7 +48,7 @@ async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path=os.environ.get('CHROME') or None)
         # ---- 1. Chạy phố 40 km/h, GPS lệch ~7 m, hướng nhiễu ~7 độ
-        pg = await new(b); await start(pg); n0 = len(req); s, st, V, truth = 0, [0, 0], [], []
+        pg = await new(b); await start(pg); n0 = (await cnt(pg)); s, st, V, truth = 0, [0, 0], [], []
         while s < 1380:
             spd = 11 if s % 500 < 420 else 4
             s += spd; xy, hd = path(XY, s); e = noise(st, 7)
@@ -61,7 +64,7 @@ async def main():
         check('Số mét tới chỗ rẽ chỉ giảm, không nhảy ngược', up == 0, f'{up} lần tăng ngược')
         check('Số mét đúng thực tế', max(truth[3:]) <= 45 and sum(truth[3:]) / len(truth[3:]) < 20, f'lệch trung bình {sum(truth[3:]) / len(truth[3:]):.0f} m, lớn nhất {max(truth[3:]):.0f} m')
         check('Chỉ dẫn không đổi lung tung (bỏ qua đổi tên đường)', len({v['text'] for v in W}) == 1, {v['text'] for v in W})
-        check('Chạy đúng đường thì không tìm lại đường lần nào', len(req) == n0, len(req) - n0)
+        check('Chạy đúng đường thì không tìm lại đường lần nào', (await cnt(pg)) == n0, (await cnt(pg)) - n0)
         said = await pg.evaluate('__s'); check('Giọng đọc: rẽ trái rồi rẽ phải, không đọc Phố B, C', any('rẽ trái vào Phố D' in x for x in said) and any('rẽ phải vào Phố E' in x for x in said) and not any('Phố B' in x or 'Phố C' in x for x in said), said)
         if SHOT: await pg.screenshot(path=SHOT + '/lai_pho.png')
         check('Tốc độ: hiện đúng số bản đồ, viền liền', await pg.evaluate("document.getElementById('limV').textContent === '90' && !document.getElementById('lim').classList.contains('est')"))
@@ -74,8 +77,8 @@ async def main():
             e = noise(st, 9); await fix(pg, (88 + e[0], e[1]), abs(random.gauss(0, .2)), random.uniform(0, 360), 15); await pg.wait_for_timeout(250); D.append(await pg.evaluate(VIEW))
         check('Đứng đèn đỏ: số mét và hướng giữ nguyên', len({v['dist'] for v in D[3:]}) <= 1 and max(v['rot'] for v in D[6:]) - min(v['rot'] for v in D[6:]) < 1, {v['dist'] for v in D[3:]})
         # ---- 3. Một điểm GPS nhảy 400 m
-        n0 = len(req); await fix(pg, (300, 300), 0.1, 10, 20); await pg.wait_for_timeout(200); await fix(pg, (90, 2), 5, 90); await pg.wait_for_timeout(300)
-        check('GPS nhảy bậy 1 lần: bỏ qua', abs((await pg.evaluate('S.nf.along')) - 90) < 40 and len(req) == n0, await pg.evaluate('S.nf.along'))
+        n0 = (await cnt(pg)); await fix(pg, (300, 300), 0.1, 10, 20); await pg.wait_for_timeout(200); await fix(pg, (90, 2), 5, 90); await pg.wait_for_timeout(300)
+        check('GPS nhảy bậy 1 lần: bỏ qua', abs((await pg.evaluate('S.nf.along')) - 90) < 40 and (await cnt(pg)) == n0, await pg.evaluate('S.nf.along'))
         # ---- 4. Phóng, kéo khi đang chạy
         async def run(k0, k1):
             for i in range(k0, k1): await fix(pg, (90 + i * 11, 0), 11, 90); await pg.wait_for_timeout(1000)
@@ -104,26 +107,26 @@ async def main():
         # ---- 5. Đi sai đường thật: chỉ tìm lại 1 lần, có gửi hướng xe
         pg = await new(b); await start(pg); old = MAIN
         for i in range(10): await fix(pg, (i * 11, 0), 11, 90); await pg.wait_for_timeout(250)
-        NEW = mk(line((100, 0), (100, -900)) + [(100, -900)], [('depart', 'straight', 'Phố X', (100, 0), 900), ('arrive', 'left', 'Phố X', (100, -900), 0)], 100); MAIN = NEW; n0 = len(req)
+        NEW = mk(line((100, 0), (100, -900)) + [(100, -900)], [('depart', 'straight', 'Phố X', (100, 0), 900), ('arrive', 'left', 'Phố X', (100, -900), 0)], 100); MAIN = NEW; n0 = (await cnt(pg))
         for i in range(25): await fix(pg, (100, -i * 11), 11, 180); await pg.wait_for_timeout(1000)
-        q = req[n0:]; check('Đi sai đường: tìm lại đúng 1 lần, báo hướng xe cho máy chủ', len(q) == 1 and 'bearings=' in q[0], len(q)); MAIN = old
+        q = (await cnt(pg)) - n0; hh = [x['locations'][0].get('heading') for x in vreq]; check('Đi sai đường: tìm lại đúng 1 lần, báo hướng xe cho máy chủ', q == 1 and any(h is not None and abs(h - 180) < 15 for h in hh), [q, hh]); said = await pg.evaluate('__s'); check('Đi sai đường: báo bằng giọng nói', any('đi sai tuyến' in x for x in said) and any('Đã có đường mới' in x for x in said), said); MAIN = old
         # ---- 6. Đường trên cao tách khỏi đường dưới 14 m
         global EDGE_OF, LOCATE; st = [0, 0]
         up = {'way_id': 77, 'names': ['Đường trên cao'], 'road_class': 'motorway', 'use': 'road', 'traversability': 'forward', 'lane_count': 2, 'density': 12, 'speed_limit': 80, 'bridge': True}
         lo = {'way_id': 5, 'names': ['Phố dưới'], 'road_class': 'primary', 'use': 'road', 'traversability': 'forward', 'lane_count': 3, 'density': 12, 'speed_limit': 60, 'bridge': False}
         G['EDGE_OF'] = lambda p: up if (p[0] - LAT0) / M > 7 else lo
-        pg = await new(b); await start(pg); n0 = len(req)
+        pg = await new(b); await start(pg); n0 = (await cnt(pg))
         for i in range(20): e = noise(st, 3); await fix(pg, (i * 14, e[1]), 14, 90); await pg.wait_for_timeout(700)
-        a = len(req) - n0; l0 = await pg.evaluate("document.getElementById('limV').textContent")
+        a = (await cnt(pg)) - n0; l0 = await pg.evaluate("document.getElementById('limV').textContent")
         for i in range(20, 52): e = noise(st, 3); await fix(pg, (i * 14, 15 + e[1]), 14, 90); await pg.wait_for_timeout(700)
         said = await pg.evaluate('__s'); check('Đi đường dưới: giữ đường dưới (60)', a == 0 and l0 == '60', [a, l0])
-        check('Lên đường trên cao: app tự nhận ra', any('đường trên cao' in x for x in said) and len(req) - n0 == 1, said[-3:])
+        check('Lên đường trên cao: app tự nhận ra', any('đường trên cao' in x for x in said) and (await cnt(pg)) - n0 == 1, said[-3:])
         E = lambda e, y: {'correlated_lat': P(400, y)[0], 'correlated_lon': P(400, y)[1], 'heading': 90, 'edge_info': {'way_id': e['way_id'], 'names': e['names'], 'speed_limit': e['speed_limit']}, 'edge': {'bridge': e['bridge'], 'lane_count': 2, 'classification': {'classification': e['road_class'], 'use': 'road'}}}
-        G['LOCATE'] = [{'edges': [E(up, 15), E(lo, 0)]}]; n0 = len(req)
+        G['LOCATE'] = [{'edges': [E(up, 15), E(lo, 0)]}]; n0 = (await cnt(pg))
         await pg.click('#btnLevel'); await pg.wait_for_selector('#pick:not([hidden])'); t = await pg.evaluate("[...document.querySelectorAll('#pickBox button')].map(x => x.textContent)")
         if SHOT: await pg.screenshot(path=SHOT + '/chon_tang.png')
         await pg.click('#pickBox button:nth-of-type(2)'); await pg.wait_for_timeout(500)
-        check('Nút chọn trên cao / bên dưới', 'Trên cao' in t[0] and 'Bên dưới' in t[1] and len(req) == n0 + 1 and abs(float(re.search(r'/driving/([\d.]+),([\d.]+)', req[-1]).group(2)) - P(400, 0)[0]) < 2e-6, [t, req[-1][:150]])
+        check('Nút chọn trên cao / bên dưới', 'Trên cao' in t[0] and 'Bên dưới' in t[1] and (await cnt(pg)) == n0 + 1 and abs((await pg.evaluate('__rt[__rt.length-1][0][0]')) - P(400, 0)[0]) < 2e-6, t)
         # ---- 7. Người lái tự nhập biển báo
         await pg.click('#lim'); await pg.click('#pickBox button:nth-of-type(2)'); await fix(pg, (52 * 14, 15), 14, 90); await pg.wait_for_timeout(300)
         check('Tự nhập biển 50: app dùng số đó', await pg.evaluate("document.getElementById('limV').textContent") == '50')
@@ -131,21 +134,21 @@ async def main():
         # ---- 8. Tình huống khó
         G['EDGE_OF'] = lambda p: lo; G['LOCATE'] = [{'edges': []}]
         # 8a. Máy không báo tốc độ và hướng; xen vị trí wifi lệch 150 m; rồi vào hầm mất GPS 20 giây
-        pg = await new(b); await start(pg); n0 = len(req); R = []; s = 0
+        pg = await new(b); await start(pg); n0 = (await cnt(pg)); R = []; s = 0
         async def raw(x, y, acc): await pg.evaluate("([a,b,c]) => onPos({coords:{latitude:a, longitude:b, accuracy:c, speed:null, heading:null}})", [*P(x, y), acc])
         for i in range(22):
             s += 11; e = noise(st, 4); await raw(s + e[0], e[1], 8)
             if i % 3 == 2: await pg.wait_for_timeout(300); await raw(s + 100, 110, 150); await pg.wait_for_timeout(700)
             else: await pg.wait_for_timeout(1000)
             R.append((await pg.evaluate(VIEW))['rot'])
-        al = await pg.evaluate('S.nf.along'); check('Máy không báo tốc độ/hướng + xen vị trí wifi: vẫn bám đúng', abs(al - s) < 35 and max(R[6:]) - min(R[6:]) < 3 and len(req) == n0, [round(al), s])
+        al = await pg.evaluate('S.nf.along'); check('Máy không báo tốc độ/hướng + xen vị trí wifi: vẫn bám đúng', abs(al - s) < 35 and max(R[6:]) - min(R[6:]) < 3 and (await cnt(pg)) == n0, [round(al), s])
         await pg.wait_for_timeout(20000); s += 220
         for i in range(5): s += 11; await fix(pg, (s, 0), 11, 90); await pg.wait_for_timeout(1000)
-        al = await pg.evaluate('S.nf.along'); check('Ra khỏi hầm (mất GPS 20 giây): vào lại đúng chỗ ngay', abs(al - s) < 30 and len(req) == n0, [round(al), s])
+        al = await pg.evaluate('S.nf.along'); check('Ra khỏi hầm (mất GPS 20 giây): vào lại đúng chỗ ngay', abs(al - s) < 30 and (await cnt(pg)) == n0, [round(al), s])
         # 8b. GPS 5 lần/giây, ôm cua thật tại chỗ rẽ
         for i in range(60):
             s += 2.2 * (4 if s < 850 else 1); q, h = path(XY, s); await fix(pg, (q[0] + random.gauss(0, 2), q[1] + random.gauss(0, 2)), 11, h + random.gauss(0, 5)); await pg.wait_for_timeout(200)
-        v = await pg.evaluate(VIEW); al = await pg.evaluate('S.nf.along'); check('Qua chỗ rẽ (GPS 5 lần/giây): đổi sang chỉ dẫn kế tiếp, không tìm lại đường', 'Phố E' in v['text'] and abs(al - s) < 25 and len(req) == n0, [v['text'], round(al), round(s)])
+        v = await pg.evaluate(VIEW); al = await pg.evaluate('S.nf.along'); check('Qua chỗ rẽ (GPS 5 lần/giây): đổi sang chỉ dẫn kế tiếp, không tìm lại đường', 'Phố E' in v['text'] and abs(al - s) < 25 and (await cnt(pg)) == n0, [v['text'], round(al), round(s)])
         # 8c. Đến nơi
         s = 2060
         for i in range(16):
@@ -155,13 +158,66 @@ async def main():
         # 8d. Đi sai đường lúc mất mạng: không đọc lặp liên tục, có mạng lại thì tìm được ngay
         pg = await new(b); await start(pg)
         for i in range(8): await fix(pg, (i * 11, 0), 11, 90); await pg.wait_for_timeout(200)
-        await pg.evaluate("window.__f = window.fetch; window.fetch = (u, o) => /routing/.test(u) ? Promise.reject(new TypeError('Failed to fetch')) : __f(u, o); __s.length = 0")
+        await pg.evaluate("window.__f = window.fetch; window.fetch = (u, o) => /route/.test(u) ? Promise.reject(new TypeError('Failed to fetch')) : __f(u, o); __s.length = 0")
         for i in range(40): await fix(pg, (80, -i * 11), 11, 180); await pg.wait_for_timeout(1000)
-        k = [x for x in await pg.evaluate('__s') if 'Đang tìm' in x]; still = await pg.evaluate("S.nav && S.routes.length > 0"); MAIN = mk(line((80, -440), (80, -1500)) + [(80, -1500)], [('depart', 'straight', 'Phố X', (80, -440), 1060), ('arrive', 'left', 'Phố X', (80, -1500), 0)], 100)
+        k = [x for x in await pg.evaluate('__s') if 'đi sai tuyến' in x]; still = await pg.evaluate("S.nav && S.routes.length > 0"); MAIN = mk(line((80, -440), (80, -1500)) + [(80, -1500)], [('depart', 'straight', 'Phố X', (80, -440), 1060), ('arrive', 'left', 'Phố X', (80, -1500), 0)], 100)
         await pg.evaluate("window.fetch = __f")
         for i in range(40, 56): await fix(pg, (80, -i * 11), 11, 180); await pg.wait_for_timeout(1000)
-        check('Mất mạng lúc đi sai: giữ tuyến cũ, chỉ đọc 1 lần, có mạng là tìm được', still and len(k) == 1 and any('Đã tìm được' in x for x in await pg.evaluate('__s')), [len(k), await pg.evaluate('S.routes[0].total')]); MAIN = old
+        check('Mất mạng lúc đi sai: giữ tuyến cũ, chỉ đọc 1 lần, có mạng là tìm được', still and len(k) == 1 and any('Đã có đường mới' in x for x in await pg.evaluate('__s')), [len(k), await pg.evaluate('S.routes[0].total')]); MAIN = old
         check('Không lỗi JavaScript (khó 2)', not pg.errs, pg.errs)
+        # ---- 9. Tuyến phụ, biển báo, báo đi sai nhanh
+        G['EDGE_OF'] = lambda p: {**lo, 'speed_limit': 50 if p[1] > P(700, 0)[1] else 60}
+        A1 = [(0, 0), (500, 0)] + line((500, 0), (500, 700)) + line((500, 700), (1500, 700)) + [(1500, 700)]
+        ALT.append(mk(A1, [('depart', 'straight', 'Phố A', (0, 0), 500), ('turn', 'left', 'Phố Tắt', (500, 0), 700), ('turn', 'right', 'Phố E', (500, 700), 1000), ('arrive', 'right', 'Phố E', (1500, 700), 0)], 330)['routes'][0])
+        SG = [(500, 0, 'L', 90), (500, 0, 'R', 270), (650, 0, 'U', 90), (650, 0, 'S', 180), (780, 3, 'X', -1), (820, 60, 'T', -1), (900, 0, 'R', 90), (900, 300, 'O', 0)]
+        async def signs(pg): await pg.evaluate("s => { S.sgnDate = ''; useSigns({date: '2099-01-01', s: s.concat(Array.from({length: 600}, (_, i) => [1000000 + i, 10000000, 'B', -1]))}); }", [[round(P(x, y)[0] * 1e5), round(P(x, y)[1] * 1e5), k, h] for x, y, k, h in SG])
+        pg = await new(b); await signs(pg); await start(pg); await pg.wait_for_timeout(500)
+        r = await pg.evaluate("[S.routes.length, S.routes[S.sel].signs.map(x => x.k).join(','), [...document.querySelectorAll('.altTip')].map(x => x.textContent), document.getElementById('btnAlt').textContent]")
+        check('Luôn có tuyến phụ trên bản đồ khi chạy, ghi giờ chênh', r[0] == 2 and any('phút' in x for x in r[2]), r)
+        check('Biển báo: đúng đường, đúng chiều (bỏ biển chiều khác, biển đường bên)', r[1] == 'L,U,X,R,O', r[1])
+        seen = set()
+        for i in range(66):
+            e = noise(st, 5); await fix(pg, (i * 11, e[1]), 11, 90 + random.gauss(0, 5)); await pg.wait_for_timeout(260); seen |= set(await pg.evaluate("S.nav ? routeSigns(S.routes[S.sel], S.nf.along, 0).map(x => x.k) : []"))
+            if i == 55: await pg.evaluate('S.altT -= 40000')
+            if i == 38 and SHOT: await pg.wait_for_timeout(1200); await pg.screenshot(path=SHOT + '/tuyen_phu.png')
+        said = await pg.evaluate('__s'); check('Đọc biển sắp tới', any('cấm rẽ trái' in x for x in said) and any('cấm quay đầu' in x for x in said) and any('đường sắt cắt ngang' in x for x in said), [x for x in said if 'Phía trước' in x])
+        check('Hiện biển tốc độ sắp đổi', 'V' in seen, sorted(seen)); check('Qua chỗ tách: bỏ tuyến phụ đã lỡ, tự tìm tuyến phụ mới', any(abs(x['locations'][0].get('heading', 0) - 90) < 5 and x['locations'][0]['lon'] > P(300, 0)[1] for x in vreq) and await cnt(pg) == 0, len(vreq))
+        check('Không lỗi JavaScript (tuyến phụ)', not pg.errs, pg.errs)
+        # rẽ vào đúng tuyến phụ
+        pg = await new(b); await signs(pg); await start(pg)
+        for i in range(46): await fix(pg, (i * 11, 0), 11, 90); await pg.wait_for_timeout(100)
+        for i in range(1, 9): await fix(pg, (500, i * 11), 11, 0); await pg.wait_for_timeout(1000)
+        said = await pg.evaluate('__s'); check('Rẽ sang tuyến phụ: tự chuyển ngay, không phải hỏi mạng', any('chuyển sang tuyến phụ' in x for x in said) and await cnt(pg) == 0 and 'Phố E' in await pg.evaluate("document.getElementById('bText').textContent"), said[-2:])
+        # rẽ vào đường lạ: đo thời gian báo sai
+        pg = await new(b); await signs(pg); await start(pg)
+        for i in range(28): await fix(pg, (i * 11, 0), 11, 90); await pg.wait_for_timeout(100)
+        await pg.evaluate("window.__f = window.fetch; window.fetch = (u, o) => /route/.test(u) ? new Promise(ok => setTimeout(() => ok(__f(u, o)), 2500)) : __f(u, o)"); t = None; tilt = None
+        for i in range(1, 9):
+            await fix(pg, (300, -i * 8), 8, 180); await pg.wait_for_timeout(1000)
+            w = await pg.evaluate("[S.offMsg, document.getElementById('banner').className, S.carRot, document.getElementById('bDist').textContent, S.rot]")
+            if w[0] and t is None:
+                t = i
+                if SHOT: await pg.screenshot(path=SHOT + '/di_sai.png')
+        check('Rẽ vào đường lạ: báo "Đi sai tuyến" trong 4 giây', t is not None and t <= 4, f'{t} giây'); await pg.wait_for_timeout(3000)
+        check('Có đường mới: hết báo đỏ', not await pg.evaluate('S.offMsg') and await cnt(pg) == 1, await pg.evaluate('__s.slice(-3)'))
+        # đổi tuyến bằng tay
+        pg = await new(b); await start(pg); await pg.wait_for_timeout(300); await pg.click('#btnAlt'); await pg.wait_for_timeout(200); t = await pg.evaluate("[...document.querySelectorAll('#pickBox button')].map(x => x.textContent)")
+        if SHOT: await pg.screenshot(path=SHOT + '/chon_tuyen.png')
+        await pg.click('#pickBox button:nth-of-type(1)'); await pg.wait_for_timeout(300); check('Bấm chọn tuyến khác', 'Phố Tắt' in await pg.evaluate('S.routes[S.sel].steps[1].name') and 'phút' in t[0], t)
+        # lái tự do: vẫn hiện biển theo hướng xe
+        pg = await new(b); await signs(pg)
+        for i in range(36): await fix(pg, (100 + i * 10, 0), 11, 90); await pg.wait_for_timeout(100)
+        n = await pg.evaluate("[document.getElementById('signs').hidden, document.querySelectorAll('#signs > div').length]"); said = await pg.evaluate('__s'); check('Lái tự do: vẫn hiện và đọc biển', not n[0] and any('cấm rẽ trái' in x for x in said) and not any('cấm rẽ phải' in x for x in said), [n, said])
+        if SHOT: await pg.wait_for_timeout(1200); await pg.screenshot(path=SHOT + '/bien_tu_do.png')
+        check('Không lỗi JavaScript (biển)', not pg.errs, pg.errs)
+        # nhiều xe cùng chạy, mỗi xe một kiểu nhiễu: không ai được báo sai nhầm
+        async def soak(k):
+            pg = await new(b); await start(pg); st = [0, 0]; s = 0; rnd = random.Random(k)
+            while s < 1700:
+                v = rnd.choice([6, 9, 12]); s += v; q, h = path(XY, s); st = [x * .85 + rnd.gauss(0, 8) * .53 for x in st]
+                await fix(pg, (q[0] + st[0], q[1] + st[1]), v, h + rnd.gauss(0, 10), 10); await pg.wait_for_timeout(1000)
+            r = [await cnt(pg), len(pg.errs)]; await pg.close(); return r
+        z = await asyncio.gather(*[soak(k) for k in range(5)]); check('5 lượt chạy đúng đường, GPS nhiễu 8 m, hướng nhiễu 10 độ, ôm 2 cua: không báo sai nhầm', all(x == [0, 0] for x in z), z)
         await b.close()
     print('TONG KET:', sum(results), '/', len(results)); sys.exit(0 if all(results) else 1)
 G = globals()
