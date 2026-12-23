@@ -461,7 +461,7 @@ function setFollow(on, manual) {
   S.follow = on;
   $('btnLoc').classList.toggle('on', on);
   $('btnBack').hidden = on || !S.nav;
-  if (!on) showCar(false);
+  if (!on) { showCar(false); map._stop(); }
   if (manual) S.touchT = Date.now();
 }
 function showCar(on, x, y, deg) {
@@ -472,6 +472,20 @@ function showCar(on, x, y, deg) {
   S.carRot = S.carRot == null ? deg : S.carRot + angDiff(deg, S.carRot); // quay theo đường ngắn nhất
   const st = $('car').firstElementChild.style; st.webkitTransform = st.transform = `rotate(${S.carRot}deg)`;
 }
+// Trượt bản đồ bằng chip đồ họa (CSS transition) thay vì vẽ lại từng khung hình bằng code: nhẹ và mượt hơn nhiều trên máy yếu
+let gliding = false;
+function glide(d) {
+  const p = map._mapPane; map._panAnim && map._panAnim.stop();
+  p.style.webkitTransition = p.style.transition = 'transform 1.1s linear'; gliding = true;
+  map._rawPanBy(d); map.fire('move').fire('moveend');
+}
+function unglide() { // dừng đúng chỗ đang nhìn thấy, trước khi người dùng kéo / phóng hoặc bản đồ nhảy chỗ
+  if (!gliding) return; gliding = false;
+  const p = map._mapPane, t = getComputedStyle(p).transform, m = t && t !== 'none' ? t.replace(/^.*\(|\)$/g, '').split(',').map(Number) : null;
+  p.style.webkitTransition = p.style.transition = 'none';
+  if (m) { const k = m.length > 6 ? 12 : 4; L.DomUtil.setPosition(p, L.point(m[k], m[k+1]).round()); }
+}
+{ const stop = map._stop; map._stop = function () { unglide(); return stop.call(this); }; }
 // ll: vị trí sẽ tới sau ~1 giây; hdg: hướng xe; z: mức phóng; rotate: xoay cả bản đồ hay không
 function followView(ll, hdg, z, tilt) {
   if (S.touch || !S.follow) return; // đang chạm tay: không giành bản đồ với người dùng
@@ -492,7 +506,7 @@ function followView(ll, hdg, z, tilt) {
   }
   const d = map.project(ll, z).subtract(off).subtract(map.project(map.getCenter(), z)).round();
   if (Math.abs(d.x) + Math.abs(d.y) < 2) return;
-  map.panBy(d, {animate: true, duration: 1.1, easeLinearity: 1, noMoveStart: true});
+  glide(d);
 }
 function advance(ll, hdg, m) { // điểm cách ll m mét theo hướng hdg
   return [ll[0] + m * Math.cos(toRad(hdg)) / 111320, ll[1] + m * Math.sin(toRad(hdg)) / (111320 * Math.cos(toRad(ll[0])))];
@@ -517,6 +531,7 @@ $('zOut').onclick = () => userZoom(-1);
   el.addEventListener('touchstart', e => {
     if (e.touches.length === 1) { g = {follow: S.follow, pinch: false}; map.options.touchZoom = S.follow || S.rotOn ? 'center' : true; }
     else if (g) g.pinch = true;
+    map._stop(); // ngón tay chạm: bản đồ đứng lại ngay
     S.touch = true; S.touchT = Date.now();
   }, true);
   const end = e => {

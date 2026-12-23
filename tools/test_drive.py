@@ -101,8 +101,11 @@ async def main():
         await touch('touchEnd', []); await pg.wait_for_timeout(600); a1 = await pg.evaluate("[map.getCenter().lat, map.getCenter().lng]"); await run(13, 17); a2 = await pg.evaluate("[map.getCenter().lat, map.getCenter().lng]")
         check('Kéo bản đồ xem phía trước: bản đồ ở yên chỗ kéo', abs(a1[1] - c0[1]) > 1e-4 and abs(a2[0] - a1[0]) + abs(a2[1] - a1[1]) < 2e-5 and a1[1] > c0[1], [round((a1[1] - c0[1]) / M * CL), 'm về phía trước'])
         if SHOT: await pg.screenshot(path=SHOT + '/keo_xem.png')
+        await pg.evaluate('backToCar()'); await run(17, 19); await fix(pg, (90 + 19 * 11, 0), 11, 90); await pg.wait_for_timeout(500)
+        PANE = "(() => { const m = new DOMMatrix(getComputedStyle(map._mapPane).transform); return [m.e, m.f]; })()"; p0 = await pg.evaluate(PANE); await touch('touchStart', [(700, 300)]); p1 = await pg.evaluate(PANE); await pg.wait_for_timeout(300); p2 = await pg.evaluate(PANE); await touch('touchEnd', [])
+        check('Chạm tay lúc bản đồ đang trượt: dừng ngay tại chỗ, không giật', math.dist(p0, p1) < 12 and math.dist(p1, p2) < 1, [p0, p1, p2]); await pg.evaluate('setFollow(false, true)')
         if await pg.evaluate("!!document.getElementById('btnBack')"):
-            await pg.click('#btnBack'); await run(17, 20); v = await pg.evaluate(VIEW); check('Bấm "Về vị trí xe": bám lại xe', await pg.evaluate("S.follow && document.getElementById('btnBack').hidden && !document.getElementById('car').hidden"), v)
+            await pg.click('#btnBack'); await run(20, 23); v = await pg.evaluate(VIEW); check('Bấm "Về vị trí xe": bám lại xe', await pg.evaluate("S.follow && document.getElementById('btnBack').hidden && !document.getElementById('car').hidden"), v)
         check('Không lỗi JavaScript (chạm)', not pg.errs, pg.errs)
         # ---- 5. Đi sai đường thật: chỉ tìm lại 1 lần, có gửi hướng xe
         pg = await new(b); await start(pg); old = MAIN
