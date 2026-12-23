@@ -24,16 +24,5 @@ jobs:
       - name: Chụp màn hình
         run: |
           (cd app/src/main/assets && python -m http.server 8000 &) ; sleep 2
-          python tools/screens.py
-          python tools/test_alerts.py || true
-          python tools/test_search_map.py || true
-          python tools/test_drive.py || true
-          python tools/test_real_search.py || true
-          python tools/test_real_nav.py || true
+          mkdir -p shots; python tools/test_real_nav.py
           ls -la shots
-      - name: Đăng ảnh lên release "screenshots"
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release delete screenshots --yes --cleanup-tag || true
-          gh release create screenshots shots/*.png shots/test_results.json --title "Ảnh màn hình app" --notes "Ảnh chụp tự động" --prerelease
